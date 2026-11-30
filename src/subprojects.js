@@ -778,15 +778,15 @@ function additionalBlock(r) {
   const facts = infoHints(r);
   if (!items.length && !facts.length) return null;
   const base = '#/sp/' + encodeURIComponent(r.code);
-  const order = ['prev', 'ts', 'csc', 'author', 'design', 'other'];
-  const roleOf = (it) => (it.previous ? 'prev' : it.role);
+  const order = ['prev', 'aux', 'ts', 'csc', 'author', 'design', 'other'];
+  const roleOf = (it) => (it.previous ? 'prev' : it.aux ? 'aux' : it.role);
   items.sort((a, b) => order.indexOf(roleOf(a)) - order.indexOf(roleOf(b)) || String(b.day || '').localeCompare(String(a.day || '')));
   const rowOf = (it) => {
     const t0 = it.t0, x = it.x || {};
     const c = t0 ? ((t0.contracts || []).filter((k) => k.status !== 'cancelled').sort((a, b) => String(b.signed || '').localeCompare(String(a.signed || '')))[0] || null) : null;
     const sup = c ? (c.suppliers || [])[0] || {} : null;
     const row = c ? ((state.trackedIndex || {}).items || []).find((y) => y.key === c.id || y.contract_id === c.id) : null;
-    const prevNote = it.previous ? (c && c.status === 'terminated' ? rt('prevEnded') : t0 && ['unsuccessful', 'cancelled'].includes(t0.status) ? rt('prevFailed') : rt('prevOther')) : null;
+    const prevNote = it.previous ? (c && c.status === 'terminated' ? rt('prevEnded') : t0 && ['unsuccessful', 'cancelled'].includes(t0.status) ? rt('prevFailed') : rt('prevOther')) : it.aux ? rt('auxNote') : null;
     const chips = [
       t0 && t0.sasu && t0.sasu.n ? h('button', { type: 'button', class: 'sev as-btn ' + (t0.sasu.violation ? 'high' : 'medium'), onclick: () => openSasuDrawer(r, t0.tid) }, rt('pSasu')) : null,
       t0 && t0.complaints && t0.complaints.n ? h('button', { type: 'button', class: 'sev as-btn medium', onclick: () => openAmcuAndBidsDrawer(r, t0.tid) }, rt('pAmcu', { n: t0.complaints.n, open: t0.complaints.open || 0 })) : null,

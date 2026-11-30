@@ -43,7 +43,7 @@ function riskHints(r) {
   const pwk = primaryWorks(r);
   const works = new Set(primaryTids(r));
   const preContract = !pwk || ['tender', 'retender'].includes(pwk.mode);
-  if (preContract) for (const t0 of pzT) if (worksTids(r).has(t0.tid) && ['unsuccessful', 'cancelled'].includes(t0.status) && t0.date >= addDays(today(), -365)) works.add(t0.tid);
+  if (preContract) for (const t0 of pzT) if (mainWorksTids(r).has(t0.tid) && ['unsuccessful', 'cancelled'].includes(t0.status) && t0.date >= addDays(today(), -365)) works.add(t0.tid);
   let upheld = 0;
   for (const t0 of pzT.filter((x) => works.has(x.tid))) {
     const noContract = ['unsuccessful', 'cancelled'].includes(t0.status) && !(t0.contracts || []).some((c) => c.status !== 'cancelled');
@@ -62,8 +62,8 @@ function riskHints(r) {
   // Failed works procedures since the last works contract was signed (all of them when none was).
   const since = (pwk && pwk.contract && pwk.contract.signed) || (pwk && pwk.prev && pwk.prev.c && pwk.prev.c.signed) || '';
   const after = (d) => !since || String(d || '9999') > since;
-  const failed = (r.tenders || []).filter((x) => x.pz && worksTids(r).has(x.pz) && /No Bids|All Rejected|Cancel/i.test(x.status || '') && after(x.issued || (pzT.find((t0) => t0.tid === x.pz) || {}).date)).length
-    + pzT.filter((x) => worksTids(r).has(x.tid) && x.status === 'unsuccessful' && after(x.date) && !(r.tenders || []).some((y) => y.pz === x.tid)).length;
+  const failed = (r.tenders || []).filter((x) => x.pz && mainWorksTids(r).has(x.pz) && /No Bids|All Rejected|Cancel/i.test(x.status || '') && after(x.issued || (pzT.find((t0) => t0.tid === x.pz) || {}).date)).length
+    + pzT.filter((x) => mainWorksTids(r).has(x.tid) && x.status === 'unsuccessful' && after(x.date) && !(r.tenders || []).some((y) => y.pz === x.tid)).length;
   if (failed >= 2) add('rx', 'medium', rt('h_failed', { n: failed }));
   if (/Suspended/i.test(tt.funding || '')) add('r3', 'high', rt('h_funding', { s: tt.funding }));
   else if (/Insufficient/i.test(tt.funding || '')) add('r3', 'medium', rt('h_funding', { s: tt.funding }));

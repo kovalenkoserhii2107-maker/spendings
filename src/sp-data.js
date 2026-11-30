@@ -649,6 +649,8 @@ async function refreshMany(rows) {
 // service named in the title — supervision, the consulting engineer, author's supervision — whatever
 // object it names ("Технічний нагляд за капітальним ремонтом …" is supervision); then Prozorro's own
 // category or a construction code; then design and the rest by the title.
+const DESIGN_HEAD = /про[еє]ктн\S*[\s\-–]*кошторисн|про[еє]ктн\S*\s+документац|про[еє]ктуванн|про[еє]ктно[\s\-–]*вишукувальн|розробк\S*\s+(?:робоч\S*\s+)?про[еє]кт|\bпкд\b/i;
+const OTHER_HEAD = /експертиз|інвентаризац|геодезичн|вишукувальн|обстеженн|юридичн/i;
 function procRole(r, t0, x) {
   if (x === undefined && t0) x = (r.tenders || []).find((y) => y.pz === t0.tid) || null;
   const sheet = x && roleOfSheet(x.kind);
@@ -658,6 +660,12 @@ function procRole(r, t0, x) {
   if (/технічн\S*\s+нагляд/i.test(title)) return 'ts';
   if (/інженер\S*[\s\-‐–]*консультант|консультаційн\S*\s+послуг/i.test(title)) return 'csc';
   if (/авторськ\S*\s+нагляд/i.test(title)) return 'author';
+  // What the title says it buys, before the object's name: "Коригування ПКД по об'єкту «Реконструкція …»"
+  // is design, even when Prozorro files it under works; "Реконструкція … (в т.ч. ПКД)" stays works.
+  const head = title.replace(/^[\s«"“„'ʼ]+/, '').split(/[«"“„]|\bпо\s+об\S*єкт|\bза\s+об\S*єкт|\bоб\S*єкт\S*\s*:/i)[0];
+  if (/експертиз/i.test(head)) return 'other';
+  if (DESIGN_HEAD.test(head)) return 'design';
+  if (OTHER_HEAD.test(head)) return 'other';
   if (t0.category === 'works' || isWorksTender(t0)) return 'works';
   return prozorro_role(title);
 }
@@ -670,6 +678,8 @@ function worksTids(r) {
   Object.defineProperty(r, '_wt', { value: { pz: r.pz, tn: r.tenders, set }, configurable: true, writable: true });
   return set;
 }
+// The works procedures less the auxiliary ones (additional works, small repairs): those risks count.
+const mainWorksTids = (r) => { const aux = (primaryWorks(r) || {}).aux; return new Set([...worksTids(r)].filter((x) => !aux || !aux.has(x))); };
 // Mindev's payments for the works: the works done and the advance; supervision, the engineer and refunds are not.
 const NOT_WORKS_PAY = ['ts', 'csc', 'refund'];
 // The sub-project's current works contract and the procedure it came from: the one basis of its risk
@@ -682,13 +692,28 @@ const NOT_WORKS_PAY = ['ts', 'csc', 'refund'];
 //   (the table knows a works contract Prozorro is not linked for)
 const isEarlyEnd = (c) => !!(c && c.status === 'terminated' && (String(c.termination || '').trim()
   || (c.paid != null && c.value && c.value.amount && c.paid < c.value.amount * 0.9)));
+const AUX_WORKS = /додатков\S*\s+(?:робі?т|обсяг)|додаткові\s+роботи/i;
 function primaryWorks(r) {
   if (r._pw && r._pw.pz === r.pz && r._pw.tn === r.tenders && r._pw.t === r.t) return r._pw.v;
   const sheetOf = (t0) => (r.tenders || []).find((y) => y.pz === t0.tid) || null;
   const rowOf = (c) => (c && ((state.trackedIndex || {}).items || []).find((y) => y.key === c.id || y.contract_id === c.id)) || null;
-  const works = ((r.pz || {}).tenders || []).filter((t0) => !t0.error && procRole(r, t0) === 'works');
-  const cs = [];
-  for (const t0 of works) for (const c of t0.contracts || []) if (['active', 'complete', 'terminated'].includes(c.status)) cs.push({ c, t0 });
+  const allWorks = ((r.pz || {}).tenders || []).filter((t0) => !t0.error && procRole(r, t0) === 'works');
+  const allCs = [];
+  for (const t0 of allWorks) for (const c of t0.contracts || []) if (['active', 'complete', 'terminated'].includes(c.status)) allCs.push({ c, t0 });
+  // The main works are the big ones (the loan's millions); additional works, small repairs and the like
+  // go beside them, for information. "Big": from 30% of the largest signed works contract (of the
+  // largest works procedure while none is signed). Once that largest contract is no longer in force,
+  // what is signed or tendered after it (from 10% of it) carries the works on: the rest of the object.
+  const vOf = (t0, c) => ((c && c.value) || {}).amount || (t0.value || {}).amount || 0;
+  const topX = allCs.slice().sort((a, b) => vOf(b.t0, b.c) - vOf(a.t0, a.c))[0] || null;
+  const top = topX ? vOf(topX.t0, topX.c) : Math.max(0, ...allWorks.filter((t0) => t0.status !== 'cancelled').map((t0) => vOf(t0)));
+  const after = topX && topX.c.status !== 'active' ? String(topX.c.signed || '') : '';
+  const aux = (t0) => AUX_WORKS.test(t0.title || '');
+  const main = (t0, c, day) => !aux(t0) && (!top || vOf(t0, c) >= top * 0.3 || (after && String(day || '') > after && vOf(t0, c) >= top * 0.1));
+  let cs = allCs.filter((x) => main(x.t0, x.c, x.c.signed));
+  if (!cs.length) cs = allCs.slice();  // only additional works signed: they are all there is
+  let works = allWorks.filter((t0) => main(t0, null, t0.date) || cs.some((x) => x.t0 === t0));
+  if (!works.length) works = allWorks;
   cs.sort((a, b) => String(b.c.signed || '').localeCompare(String(a.c.signed || '')));
   const running = works.filter((t0) => RUN.includes(t0.status) && !(t0.contracts || []).some((c) => c.status === 'active'))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
@@ -706,6 +731,8 @@ function primaryWorks(r) {
     if (t0) v = of('tender', null, t0);
     else if (x || (r.t || {}).contractor) v = { mode: 'sheet', contract: null, tender: null, trackedRow: null, sheetRow: x || null };
   }
+  // The works procedures beside the main ones (additional works, small repairs): for information.
+  if (v) v.aux = new Set(allWorks.filter((t0) => !works.includes(t0)).map((t0) => t0.tid));
   Object.defineProperty(r, '_pw', { value: { pz: r.pz, tn: r.tenders, t: r.t, v }, configurable: true, writable: true });
   return v;
 }
@@ -718,8 +745,9 @@ function primaryTids(r) {
 // design, the rest — and the earlier works procedures (failed, cancelled, their contract ended).
 // Shown, for information; never rated.
 function additionalProcurements(r) {
-  const main = primaryTids(r);
-  return procItems(r).filter((it) => !(it.tid && main.has(it.tid))).map((it) => Object.assign({}, it, { previous: it.role === 'works' }));
+  const main = primaryTids(r), aux = (primaryWorks(r) || {}).aux || new Set();
+  return procItems(r).filter((it) => !(it.tid && main.has(it.tid)))
+    .map((it) => Object.assign({}, it, { previous: it.role === 'works' && !aux.has(it.tid), aux: it.role === 'works' && aux.has(it.tid) }));
 }
 // Mindev's payments of one contract: its own (the register keeps the contract above them), or, for
 // a register read before that was kept, those of its kind made while it was the sub-project's.
