@@ -297,12 +297,12 @@ async function fillWorkbook(buf, mode, onStep) {
       report.weeks++;
     }
   });
-  report.missing = [...REG.rows.keys()].filter((c) => !seen.has(c));
+  report.missing = [...REG.rows.values()].map((x) => x.code).filter((c) => !seen.has(c));
   // Sub-projects added in the app by hand: new rows right after the last filled one, with the rating formula.
   report.added = 0;
   let spNext = base + sps.reduce((last, row, i) => (i > hi && row && codesOf(row[col.code]).length ? i : last), hi) + 1;
   for (const code of report.missing) {
-    const r = REG.rows.get(code);
+    const r = spRowOf(code);
     if (!r || !(r.t || {}).manual) continue;
     const R = spNext++, v = spRowValues(r);
     sp.addRow(R + 1);
@@ -327,7 +327,7 @@ async function fillWorkbook(buf, mode, onStep) {
         if (i <= th || !row) return;
         const code = codesOf(row[tcol.sp])[0];
         const tid = (String(row[tcol.pz] || '').match(PZ_ID) || [])[0];
-        const r = code && (REG.rows.get(code) || REG.rows.get(code.replace(/-A$/, '')));
+        const r = code && (spRowOf(code) || spRowOf(code.replace(/-A$/, '')));
         if (!r || !tid) return;
         const t0 = ((r.pz || {}).tenders || []).find((x) => x.tid === tid && !x.error);
         const s = snaps[tid];
@@ -381,7 +381,7 @@ async function fillWorkbook(buf, mode, onStep) {
       report.tnAdded = 0;
       let tnNext = tbase + tn.reduce((last, row, i) => (i > th && row && String(row[tcol.sp] || '').trim() ? i : last), th) + 1;
       for (const code of seen) {
-        const r = REG.rows.get(code);
+        const r = spRowOf(code);
         if (!r) continue;
         for (const it of procItems(r)) {
           // Only what the team lists there (works, supervision, the engineer) and only with Prozorro's data in hand.

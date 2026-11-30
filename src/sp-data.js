@@ -19,6 +19,10 @@ async function registryInit() {
 const hasRegistry = () => !!REG.access;
 // The passport edited in the app (registry/{code}.overrides) stands over the table's values: a new
 // upload of the table changes r.t, never the edits. r.tTable keeps what the table says.
+// A sub-project by its code. The registry keeps it under its document id, which is the code where the
+// code is plain and with "_" for other signs ("KH08_06#LOT1" is kept as "KH08_06_LOT1").
+const spRowOf = (code) => (code == null ? null : REG.rows.get(code) || REG.rows.get(String(code).replace(/[^0-9A-Za-z_.-]+/g, '_').slice(0, 60))
+  || [...REG.rows.values()].find((x) => x.code === code) || null);
 function applyOverrides(r) {
   if (!r || r._ovFor === r.t) return;
   const table = r.t || {};
@@ -594,7 +598,7 @@ async function importNames(file) {
   if (!map || typeof map !== 'object' || Array.isArray(map)) { toast(rt('namesBad'), { bad: true }); return; }
   const todo = [];
   for (const [code, name] of Object.entries(map)) {
-    const r = REG.rows.get(code);
+    const r = spRowOf(code);
     const v = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 600);
     if (!r || !v || !/[а-яіїєґ]/i.test(v) || ((r.tTable || r.t || {}).name_uk)) continue;
     if (((r.overrides || {}).name_uk_mt) === v) continue;
@@ -615,7 +619,7 @@ async function importNames(file) {
   setStatus(rt('namesSaved', { n: saved }));
   toast(rt('namesSaved', { n: saved }), { long: true });
   // Looked up in Prozorro at once: those with nothing linked yet.
-  const list = todo.map(([r]) => REG.rows.get(r.code) || r).filter((r) => !spTids(r).length);
+  const list = todo.map(([r]) => spRowOf(r.code) || r).filter((r) => !spTids(r).length);
   if (list.length && confirm(rt('namesRefresh', { n: list.length }))) await refreshMany(list);
 }
 
@@ -625,6 +629,7 @@ async function refreshMany(rows) {
   let n = 0, failed = 0, linked = 0, auto = 0, cand = 0, none = 0, noName = 0;
   for (const r of rows) {
     n++;
+    if (!r) continue;
     setStatus(rt('refreshing', { n, total: rows.length }));
     const had = spTids(r).length > 0;
     if (!had && !spNameUk(r)) { noName++; continue; }
@@ -679,7 +684,7 @@ function worksTids(r) {
   return set;
 }
 // The works procedures less the auxiliary ones (additional works, small repairs): those risks count.
-const mainWorksTids = (r) => { const aux = (primaryWorks(r) || {}).aux; return new Set([...worksTids(r)].filter((x) => !aux || !aux.has(x))); };
+const mainWorksTids = (r) => { const aux = auxWorksOf(r); return new Set([...worksTids(r)].filter((x) => !aux.has(x))); };
 // Mindev's payments for the works: the works done and the advance; supervision, the engineer and refunds are not.
 const NOT_WORKS_PAY = ['ts', 'csc', 'refund'];
 // The sub-project's current works contract and the procedure it came from: the one basis of its risk
@@ -692,12 +697,19 @@ const NOT_WORKS_PAY = ['ts', 'csc', 'refund'];
 //   (the table knows a works contract Prozorro is not linked for)
 const isEarlyEnd = (c) => !!(c && c.status === 'terminated' && (String(c.termination || '').trim()
   || (c.paid != null && c.value && c.value.amount && c.paid < c.value.amount * 0.9)));
+const EUR_UAH = 50;  // for the scale only: a sub-project's EIB budget in hryvnias
 const AUX_WORKS = /додатков\S*\s+(?:робі?т|обсяг)|додаткові\s+роботи/i;
 function primaryWorks(r) {
   if (r._pw && r._pw.pz === r.pz && r._pw.tn === r.tenders && r._pw.t === r.t) return r._pw.v;
   const sheetOf = (t0) => (r.tenders || []).find((y) => y.pz === t0.tid) || null;
   const rowOf = (c) => (c && ((state.trackedIndex || {}).items || []).find((y) => y.key === c.id || y.contract_id === c.id)) || null;
-  const allWorks = ((r.pz || {}).tenders || []).filter((t0) => !t0.error && procRole(r, t0) === 'works');
+  const anyWorks = ((r.pz || {}).tenders || []).filter((t0) => !t0.error && procRole(r, t0) === 'works');
+  // Works far below the sub-project's EIB budget (under 5%) are not its main works: a local repair of
+  // the same object found by its name. The larger of the contract's and the procedure's sums counts
+  // (a contract ended early may show only what was paid).
+  const tt = r.t || {}, budget = toNum(tt.eib_uah) || (toNum(tt.eib_eur) || 0) * EUR_UAH;
+  const most = (t0) => Math.max((t0.value || {}).amount || 0, ...(t0.contracts || []).filter((c) => c.status !== 'cancelled').map((c) => (c.value || {}).amount || 0));
+  const allWorks = budget ? anyWorks.filter((t0) => most(t0) >= budget * 0.05) : anyWorks;
   const allCs = [];
   for (const t0 of allWorks) for (const c of t0.contracts || []) if (['active', 'complete', 'terminated'].includes(c.status)) allCs.push({ c, t0 });
   // The main works are the big ones (the loan's millions); additional works, small repairs and the like
@@ -732,10 +744,13 @@ function primaryWorks(r) {
     else if (x || (r.t || {}).contractor) v = { mode: 'sheet', contract: null, tender: null, trackedRow: null, sheetRow: x || null };
   }
   // The works procedures beside the main ones (additional works, small repairs): for information.
-  if (v) v.aux = new Set(allWorks.filter((t0) => !works.includes(t0)).map((t0) => t0.tid));
-  Object.defineProperty(r, '_pw', { value: { pz: r.pz, tn: r.tenders, t: r.t, v }, configurable: true, writable: true });
+  const auxSet = new Set(anyWorks.filter((t0) => !works.includes(t0)).map((t0) => t0.tid));
+  if (v) v.aux = auxSet;
+  Object.defineProperty(r, '_pw', { value: { pz: r.pz, tn: r.tenders, t: r.t, v, aux: auxSet }, configurable: true, writable: true });
   return v;
 }
+// The auxiliary works of a sub-project (also of one with no main works yet).
+const auxWorksOf = (r) => { primaryWorks(r); return (r._pw && r._pw.aux) || new Set(); };
 // The procedure the risks are rated on (a set, as the checks ask "is this procedure counted").
 function primaryTids(r) {
   const pw = primaryWorks(r);
@@ -745,7 +760,7 @@ function primaryTids(r) {
 // design, the rest — and the earlier works procedures (failed, cancelled, their contract ended).
 // Shown, for information; never rated.
 function additionalProcurements(r) {
-  const main = primaryTids(r), aux = (primaryWorks(r) || {}).aux || new Set();
+  const main = primaryTids(r), aux = auxWorksOf(r);
   return procItems(r).filter((it) => !(it.tid && main.has(it.tid)))
     .map((it) => Object.assign({}, it, { previous: it.role === 'works' && !aux.has(it.tid), aux: it.role === 'works' && aux.has(it.tid) }));
 }
