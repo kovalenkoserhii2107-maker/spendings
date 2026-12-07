@@ -338,6 +338,11 @@ function nameMatch(spName, title) {
   // the other title gives small numbers of its own (a shorter title may just stop earlier).
   const na = all.filter(isNum), nb = new Set(tall.filter(isNum));
   if (na.some((x) => !nb.has(x)) && [...nb].some((x) => x.length <= 3 && !na.includes(x))) { score *= 0.4; head = false; }
+  // Lots of one programme often share a long name and differ only in the address: the house numbers
+  // ("5Б", "33-б", "14-Е") of the whole name and title must meet.
+  const house = (s) => new Set((String(s || '').toLowerCase().replace(/\d{5,}(?:-\d)?|021|2015/g, ' ').match(/(?<![\dа-яієїґa-z])\d{1,3}-?[а-яієїґa-z]?(?![\dа-яієїґa-z])/g) || []).map((x) => x.replace(/[\s-]/g, '')));
+  const ha = house(spName), hb = house(title);
+  if (ha.size && hb.size && ![...ha].some((x) => hb.has(x))) { score *= 0.4; head = false; }
   return { score, head };
 }
 async function findByName(r) {
@@ -357,7 +362,9 @@ async function findByName(r) {
     // it later ("Технічний нагляд за об'єктом «…»").
     return { tid: x.tid, title: (x.title || '').slice(0, 300), status: x.status, value: x.value, buyer_name: x.buyer_name || '', role: m.head ? 'works' : relRole(x.title), score: Math.round(m.score * 100) / 100, head: m.head };
   }).filter((x) => x.score >= 0.6).sort((a, b) => b.score - a.score).slice(0, 15);
-  const auto = cand.filter((x) => x.role === 'works' && x.head && x.score >= 0.8 && x.status !== 'cancelled').map((x) => x.tid);
+  // Not one another sub-project already has: lots of one programme share their names.
+  const taken = new Set([...REG.rows.values()].filter((y) => y.code !== r.code).flatMap((y) => spTids(y)));
+  const auto = cand.filter((x) => x.role === 'works' && x.head && x.score >= 0.8 && x.status !== 'cancelled' && !taken.has(x.tid)).map((x) => x.tid);
   return { cand, auto };
 }
 
@@ -655,6 +662,7 @@ async function refreshMany(rows) {
 // object it names ("Технічний нагляд за капітальним ремонтом …" is supervision); then Prozorro's own
 // category or a construction code; then design and the rest by the title.
 const DESIGN_HEAD = /про[еє]ктн\S*[\s\-–]*кошторисн|про[еє]ктн\S*\s+документац|про[еє]ктуванн|про[еє]ктно[\s\-–]*вишукувальн|розробк\S*\s+(?:робоч\S*\s+)?про[еє]кт|\bпкд\b/i;
+const WORKS_START = /^\s*[(«"]?\s*(?:нове\s+будівництв|будівництв|реконструкц|капітальн\S*\s+ремонт|ремонт|термомодерн|реставрац|санац|улаштуванн|облаштуванн|встановленн|модернізац|створенн)/i;
 const OTHER_HEAD = /експертиз|інвентаризац|геодезичн|вишукувальн|обстеженн|юридичн/i;
 function procRole(r, t0, x) {
   if (x === undefined && t0) x = (r.tenders || []).find((y) => y.pz === t0.tid) || null;
@@ -668,9 +676,11 @@ function procRole(r, t0, x) {
   // What the title says it buys, before the object's name: "Коригування ПКД по об'єкту «Реконструкція …»"
   // is design, even when Prozorro files it under works; "Реконструкція … (в т.ч. ПКД)" stays works.
   const head = title.replace(/^[\s«"“„'ʼ]+/, '').split(/[«"“„]|\bпо\s+об\S*єкт|\bза\s+об\S*єкт|\bоб\S*єкт\S*\s*:/i)[0];
-  if (/експертиз/i.test(head)) return 'other';
-  if (DESIGN_HEAD.test(head)) return 'design';
-  if (OTHER_HEAD.test(head)) return 'other';
+  // A title that starts with the works themselves stays works whatever it adds later ("… (в т.ч. ПКД)").
+  const startsWorks = WORKS_START.test(head.replace(/^(?:код\s+)?дк\s*021\s*:?\s*2015\s*[:\-–]?\s*(?:\d{8}-\d)?\s*[-–:]?\s*/i, ''));
+  if (!startsWorks && /експертиз/i.test(head)) return 'other';
+  if (!startsWorks && DESIGN_HEAD.test(head)) return 'design';
+  if (!startsWorks && OTHER_HEAD.test(head)) return 'other';
   if (t0.category === 'works' || isWorksTender(t0)) return 'works';
   return prozorro_role(title);
 }
@@ -698,7 +708,7 @@ const NOT_WORKS_PAY = ['ts', 'csc', 'refund'];
 const isEarlyEnd = (c) => !!(c && c.status === 'terminated' && (String(c.termination || '').trim()
   || (c.paid != null && c.value && c.value.amount && c.paid < c.value.amount * 0.9)));
 const EUR_UAH = 50;  // for the scale only: a sub-project's EIB budget in hryvnias
-const AUX_WORKS = /додатков\S*\s+(?:робі?т|обсяг)|додаткові\s+роботи/i;
+const AUX_WORKS = /додатков\S*\s+(?:закупівл\S*\s+)?(?:робі?т|обсяг)|додаткові\s+роботи/i;
 function primaryWorks(r) {
   if (r._pw && r._pw.pz === r.pz && r._pw.tn === r.tenders && r._pw.t === r.t) return r._pw.v;
   const sheetOf = (t0) => (r.tenders || []).find((y) => y.pz === t0.tid) || null;
@@ -717,14 +727,18 @@ function primaryWorks(r) {
   // largest works procedure while none is signed). Once that largest contract is no longer in force,
   // what is signed or tendered after it (from 10% of it) carries the works on: the rest of the object.
   const vOf = (t0, c) => ((c && c.value) || {}).amount || (t0.value || {}).amount || 0;
-  const topX = allCs.slice().sort((a, b) => vOf(b.t0, b.c) - vOf(a.t0, a.c))[0] || null;
-  const top = topX ? vOf(topX.t0, topX.c) : Math.max(0, ...allWorks.filter((t0) => t0.status !== 'cancelled').map((t0) => vOf(t0)));
-  const after = topX && topX.c.status !== 'active' ? String(topX.c.signed || '') : '';
   const aux = (t0) => AUX_WORKS.test(t0.title || '');
-  const main = (t0, c, day) => !aux(t0) && (!top || vOf(t0, c) >= top * 0.3 || (after && String(day || '') > after && vOf(t0, c) >= top * 0.1));
+  const topX = allCs.slice().sort((a, b) => vOf(b.t0, b.c) - vOf(a.t0, a.c))[0] || null;
+  // The scale of the works: the largest signed contract, or the largest procedure for them (a small old
+  // contract is not the main works when a tender for the loan's millions came after it).
+  const topTender = Math.max(0, ...allWorks.filter((t0) => t0.status !== 'cancelled' && !aux(t0)).map((t0) => (t0.value || {}).amount || 0));
+  const top = Math.max(topX ? vOf(topX.t0, topX.c) : 0, topTender);
+  const after = topX && topX.c.status !== 'active' ? String(topX.c.signed || '') : '';
+  // A contract ended early may show only what was paid: its procedure's sum counts too.
+  const main = (t0, c, day) => !aux(t0) && (!top || Math.max(vOf(t0, c), (t0.value || {}).amount || 0) >= top * 0.3 || (after && String(day || '') > after && vOf(t0, c) >= top * 0.1));
   let cs = allCs.filter((x) => main(x.t0, x.c, x.c.signed));
-  if (!cs.length) cs = allCs.slice();  // only additional works signed: they are all there is
   let works = allWorks.filter((t0) => main(t0, null, t0.date) || cs.some((x) => x.t0 === t0));
+  if (!cs.length && !works.length) cs = allCs.slice();  // only additional works signed: they are all there is
   if (!works.length) works = allWorks;
   cs.sort((a, b) => String(b.c.signed || '').localeCompare(String(a.c.signed || '')));
   const running = works.filter((t0) => RUN.includes(t0.status) && !(t0.contracts || []).some((c) => c.status === 'active'))
