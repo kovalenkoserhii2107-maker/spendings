@@ -364,7 +364,11 @@ async function findByName(r) {
   }).filter((x) => x.score >= 0.6).sort((a, b) => b.score - a.score).slice(0, 15);
   // Not one another sub-project already has: lots of one programme share their names.
   const taken = new Set([...REG.rows.values()].filter((y) => y.code !== r.code).flatMap((y) => spTids(y)));
-  const auto = cand.filter((x) => x.role === 'works' && x.head && x.score >= 0.8 && x.status !== 'cancelled' && !taken.has(x.tid)).map((x) => x.tid);
+  // Nor one whose title names another oblast (a shelter "на території ліцею" is in every region).
+  const own = (REGION_OF[String(r.code || '').slice(0, 2)] || '').slice(0, -2);
+  const elsewhere = (title) => !!own && Object.values(REGION_OF).some((o) => o.slice(0, -2) !== own && new RegExp(o.slice(0, -2) + '\\S*\\s+обл', 'i').test(title || ''))
+    && !new RegExp(own + '\\S*\\s+обл', 'i').test(title || '');
+  const auto = cand.filter((x) => x.role === 'works' && x.head && x.score >= 0.8 && x.status !== 'cancelled' && !taken.has(x.tid) && !elsewhere(x.title)).map((x) => x.tid);
   return { cand, auto };
 }
 
@@ -714,12 +718,12 @@ function primaryWorks(r) {
   const sheetOf = (t0) => (r.tenders || []).find((y) => y.pz === t0.tid) || null;
   const rowOf = (c) => (c && ((state.trackedIndex || {}).items || []).find((y) => y.key === c.id || y.contract_id === c.id)) || null;
   const anyWorks = ((r.pz || {}).tenders || []).filter((t0) => !t0.error && procRole(r, t0) === 'works');
-  // Works far below the sub-project's EIB budget (under 5%) are not its main works: a local repair of
+  // Works far below the sub-project's EIB budget (under 10%) are not its main works: a local repair of
   // the same object found by its name. The larger of the contract's and the procedure's sums counts
   // (a contract ended early may show only what was paid).
   const tt = r.t || {}, budget = toNum(tt.eib_uah) || (toNum(tt.eib_eur) || 0) * EUR_UAH;
   const most = (t0) => Math.max((t0.value || {}).amount || 0, ...(t0.contracts || []).filter((c) => c.status !== 'cancelled').map((c) => (c.value || {}).amount || 0));
-  const allWorks = budget ? anyWorks.filter((t0) => most(t0) >= budget * 0.05) : anyWorks;
+  const allWorks = budget ? anyWorks.filter((t0) => most(t0) >= budget * 0.1) : anyWorks;
   const allCs = [];
   for (const t0 of allWorks) for (const c of t0.contracts || []) if (['active', 'complete', 'terminated'].includes(c.status)) allCs.push({ c, t0 });
   // The main works are the big ones (the loan's millions); additional works, small repairs and the like
