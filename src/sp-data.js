@@ -327,7 +327,9 @@ function spTids(r) {
 // A sub-project with no Prozorro id in the table is looked up by its Ukrainian name. Its works
 // procurement is linked by itself when the title starts like the name and holds nearly all its
 // words; the rest (supervision, design, look-alikes) waits in pz.cand for the expert to confirm.
-const nameWords = (s) => String(s || '').toLowerCase().replace(/[’'`ʼ]/g, '').replace(/[^0-9a-zа-яіїєґ]+/g, ' ').trim().split(' ').filter((w) => w.length > 2 || /^\d+$/.test(w));
+// Latin look-alikes typed into Ukrainian titles ("iнженерних", "котельнi"): read as the Cyrillic letters.
+const LOOK = { a: 'а', c: 'с', e: 'е', i: 'і', o: 'о', p: 'р', x: 'х', y: 'у' };
+const nameWords = (s) => String(s || '').toLowerCase().replace(/[aceiopxy](?=[а-яієїґ])|(?<=[а-яієїґ])[aceiopxy]/g, (ch) => LOOK[ch]).replace(/[’'`ʼ]/g, '').replace(/[^0-9a-zа-яіїєґ]+/g, ' ').trim().split(' ').filter((w) => w.length > 2 || /^\d+$/.test(w));
 const isNum = (w) => /^\d+$/.test(w);
 function nameMatch(spName, title) {
   const all = nameWords(objectName(spName, 60)), tall = nameWords(objectName(title, 60));
@@ -355,6 +357,13 @@ async function findByName(r) {
     const d = await pzProxy({ action: 'search', kind: 'tenders', text: words.slice(0, n).join(' ') });
     (d.items || []).forEach((x) => seen.set(x.tid, x));
     if ([...seen.values()].some((x) => nameMatch(name, x.title).head) || words.length <= 7) break;
+  }
+  // Some buyers type the Latin "i" for the Ukrainian one ("iнженерних", "котельнi"): the search misses
+  // those titles by any word with "і". Once more by the words without it.
+  const plain = words.filter((w) => !/[іi]/i.test(w) && w.length > 2).slice(0, 7);
+  if (![...seen.values()].some((x) => nameMatch(name, x.title).score >= 0.6) && plain.length >= 4) {
+    const d = await pzProxy({ action: 'search', kind: 'tenders', text: plain.join(' ') });
+    (d.items || []).forEach((x) => seen.set(x.tid, x));
   }
   const cand = [...seen.values()].map((x) => {
     const m = nameMatch(name, x.title);
