@@ -127,12 +127,18 @@ def edition(t, subv=None):
 def kind(t):
     """works | ts | csc, or None for what the rules do not cover."""
     title = t.get("title") or ""
+    # Supervision and the consulting engineer by what the title says it buys, before the object's name
+    # ("Технічний нагляд за об'єктом «…»"): buyers file them under works too.
+    head = re.split(r"[«\"“„]|\bпо\s+об\S*єкт|\bза\s+об\S*єкт|\bоб\S*єкт\S*\s*:", title, maxsplit=1, flags=re.I)[0]
+    starts_works = re.match(r"^\s*(?:(?:код\s+)?дк\s*021\S*\s*[:\-–]?\s*(?:\d{8}-\d)?\s*[-–:]?\s*)?[(«\"]?\s*(?:нове\s+будівництв|будівництв|реконструкц|капітальн\S*\s+ремонт|ремонт|термомодерн|реставрац|санац|улаштуванн|облаштуванн|встановленн|модернізац)", title, re.I)
+    role = prozorro.related_role(head) if head.strip() and not starts_works else None
+    if role == "supervision":
+        return "ts"
+    if CSC_TITLE.search(title) or role == "consulting":
+        return "csc"
     if (t.get("cpv") or "").startswith("45") or t.get("category") == "works":
         return "works"
-    if CSC_TITLE.search(title):
-        return "csc"
-    role = prozorro.related_role(title)
-    return {"supervision": "ts", "consulting": "csc"}.get(role)
+    return None
 
 
 # ---- the euro: the NBU's rate, kept by day --------------------------------------------------
@@ -318,7 +324,8 @@ def check(t, c=None, related=None, advance=None, acts=None, paid_total=None, leg
     items = legal_items or {}
 
     if k == "works" and related is not None:
-        live = [r for r in related if r.get("status") not in ("cancelled", "unsuccessful")]
+        # Not the procurement itself (a supervision contract would be found "the same" as its own supplier).
+        live = [r for r in related if r.get("status") not in ("cancelled", "unsuccessful") and r.get("tid") != t.get("tid")]
         works_value = ((c or {}).get("value") or {}).get("amount") or expected.get("amount")
         works_eur = _eur(dict((c or {}).get("value") or expected), (c or {}).get("signed") or day)
         for role, key in (("supervision", "ts"), ("consulting", "csc")):
