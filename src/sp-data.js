@@ -24,6 +24,9 @@ const hasRegistry = () => !!REG.access;
 const spRowOf = (code) => (code == null ? null : REG.rows.get(code) || REG.rows.get(String(code).replace(/[^0-9A-Za-z_.-]+/g, '_').slice(0, 60))
   || [...REG.rows.values()].find((x) => x.code === code) || null);
 function applyOverrides(r) {
+  // A procurement taken off is gone at once, not only after the next reading of Prozorro.
+  const off = (r && r.link && r.link.off) || [];
+  if (off.length && r.pz && (r.pz.tenders || []).some((x) => off.includes(x.tid))) r.pz = Object.assign({}, r.pz, { tenders: r.pz.tenders.filter((x) => !off.includes(x.tid)) });
   if (!r || r._ovFor === r.t) return;
   const table = r.t || {};
   Object.defineProperty(r, 'tTable', { value: table, configurable: true, writable: true });
@@ -383,14 +386,17 @@ async function findByName(r) {
 
 async function refreshSp(r) {
   let tids = spTids(r), cand = null, link = null;
+  const now = () => spRowOf(r.code) || r;
   // The other procurements for the object are looked for every time (design, supervision, a new
   // works tender); only a sub-project with nothing linked gets the works tender linked by itself.
   if (spNameUk(r)) {
     const found = await findByName(r);
     if (found) {
-      const off = (r.link || {}).off || [];
+      // The search took its time: what was linked or taken off meanwhile counts.
+      if (!tids.length) tids = spTids(now());
+      const off = [...new Set(((r.link || {}).off || []).concat((now().link || {}).off || []))];
       cand = found.cand.filter((x) => !off.includes(x.tid));
-      if (!tids.length && !off.length && found.auto.length) { tids = found.auto; link = { tids: found.auto, off: [], auto: found.auto }; }
+      if (!tids.length && !off.length && found.auto.length) { tids = found.auto; link = found.auto; }
     }
   }
   const tenders = [];
@@ -401,7 +407,7 @@ async function refreshSp(r) {
   const pz = { at: new Date().toISOString(), tenders };
   if (cand) pz.cand = cand.filter((x) => !tids.includes(x.tid));
   const patch = { pz, risk: riskHints(Object.assign({}, r, { pz })) };
-  if (link) patch.link = link;
+  if (link) await cloud.linkTids(r.code, { add: link, auto: true });
   await cloud.updateRegistry(r.code, patch);
   // What changed since the last reading goes into the journal now, not only after the next sync.
   if (typeof logPzChanges === 'function') logPzChanges(r, r.pz, pz).catch(() => {});
@@ -428,35 +434,6 @@ function trackPicks(pz, r) {
     }
   }
   return picks;
-}
-
-// "Track everything of these": Prozorro is read again where it was not read this week.
-async function trackAll(rows) {
-  if (REG.busy) return;
-  REG.busy = 'track';
-  let n = 0, added = 0, already = 0, failed = 0;
-  try {
-    for (const r of rows) {
-      n++;
-      setStatus(rt('tracking', { n, total: rows.length, added }));
-      const tids = spTids(r);
-      if (!tids.length) continue;
-      let pz = r.pz;
-      const fresh = pz && pz.at && Date.now() - new Date(pz.at).getTime() < 7 * 864e5 && tids.every((x) => (pz.tenders || []).some((y) => y.tid === x));
-      if (!fresh) {
-        try { pz = await refreshSp(r); } catch (e) { failed++; continue; }
-      }
-      for (const p of trackPicks(pz, r)) {
-        if (isTracked(p.cid)) { already++; continue; }
-        try { await cloud.track(p.cid, p.info); added++; } catch (e) { failed++; console.error('registry track', r.code, p.cid, e); }
-      }
-    }
-  } finally {
-    REG.busy = null;
-  }
-  if (added) nudgeSync();
-  setStatus(rt('trackDone', { added, already, failed }), failed > 0);
-  toast(rt('trackDone', { added, already, failed }), { long: true });
 }
 
 // ---- who keeps a sub-project, and keeping it up to date ----------------------------------------
@@ -488,11 +465,14 @@ function autoRows() {
 // Followed items of this user that should go: their sub-project is someone else's, or they ended.
 function endedPicks() {
   const out = [];
+  const unlinked = new Set([...REG.rows.values()].filter(isMine).flatMap((r) => (r.link || {}).off || []));
   for (const id of state.mine.tracked.keys()) {
     const row = trackedRow(id);
     if (!row) continue;
     const r = spOfTid(row.tid);
-    if (!r) continue;  // one's own pick outside the registry stays as it is
+    // Taken off one's sub-project (a look-alike linked by its name): off control too. One's own
+    // pick outside the registry stays as it is.
+    if (!r) { if (unlinked.has(row.tid)) out.push(id); continue; }
     if (!isMine(r)) { out.push(id); continue; }
     if (row.kind === 'tender' && ['unsuccessful', 'cancelled'].includes(row.tender_status)) { out.push(id); continue; }
     // The works contracts of one's own sub-projects stay, finished or not (risk 4 is rated on them).
@@ -512,7 +492,8 @@ async function autoTrack(force, only) {
   REG.busy = 'auto';
   let added = 0, removed = 0, failed = 0, n = 0;
   try {
-    for (const r of rows) {
+    for (const row0 of rows) {
+      const r = spRowOf(row0.code) || row0;  // as it is now, not as it was when the run began
       n++;
       if (n % 5 === 1) setStatus(rt('autoProgress', { n, total: rows.length, added }));
       const tids = spTids(r);
@@ -647,21 +628,23 @@ async function refreshMany(rows) {
   if (REG.busy) return;
   REG.busy = 'refresh';
   let n = 0, failed = 0, linked = 0, auto = 0, cand = 0, none = 0, noName = 0;
-  for (const r of rows) {
-    n++;
-    if (!r) continue;
-    setStatus(rt('refreshing', { n, total: rows.length }));
-    const had = spTids(r).length > 0;
-    if (!had && !spNameUk(r)) { noName++; continue; }
-    try {
-      const pz = await refreshSp(r);
-      if (had) linked++;
-      else if ((pz.tenders || []).length) auto++;
-      else if ((pz.cand || []).length) cand++;
-      else none++;
-    } catch (e) { failed++; console.error('registry refresh', r.code, e); }
-  }
-  REG.busy = null;
+  try {
+    for (const row0 of rows) {
+      n++;
+      if (!row0) continue;
+      const r = spRowOf(row0.code) || row0;  // as it is now, not as it was when the run began
+      setStatus(rt('refreshing', { n, total: rows.length }));
+      const had = spTids(r).length > 0;
+      if (!had && !spNameUk(r)) { noName++; continue; }
+      try {
+        const pz = await refreshSp(r);
+        if (had) linked++;
+        else if ((pz.tenders || []).length) auto++;
+        else if ((pz.cand || []).length) cand++;
+        else none++;
+      } catch (e) { failed++; console.error('registry refresh', r.code, e); }
+    }
+  } finally { REG.busy = null; }
   const msg = rt('refreshDone', { linked, auto, cand, none, noName }) + (failed ? ' · ' + rt('refreshFailed', { n: failed }) : '');
   setStatus(msg, !!failed);
   toast(msg, { long: true });

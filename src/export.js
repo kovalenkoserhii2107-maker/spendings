@@ -84,7 +84,7 @@ function spRowValues(r) {
   // The ratings set in the app or kept in the table; a hint not accepted stays out of the team's table.
   for (const k of SCORE_KEYS) if (sc.scores[k] != null && sc.from[k] !== 'hint') v[k] = Number(sc.scores[k]);
   v.rating = overallRating(Object.fromEntries(SCORE_KEYS.map((k) => [k, v[k] != null ? v[k] : null])));
-  const pw = primaryWorks(r), c = pw && pw.contract, t0 = pw && pw.tender, row = pw && pw.trackedRow;
+  const pw = primaryWorks(r), c = pw && pw.contract, t0 = pw && pw.tender;
   Object.assign(v, { invest_eur: numOrNull(tt.invest_eur), eib_eur: numOrNull(tt.eib_eur), eib_uah: numOrNull(tt.eib_uah), extra_need: numOrNull(tt.extra_need),
     subv_paid: numOrNull(tt.subv_paid), subv_paid_year: numOrNull(tt.subv_paid_year) });
   v.contract_value = (c && c.value && c.value.amount) || numOrNull(tt.contract_value);

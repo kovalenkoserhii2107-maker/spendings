@@ -250,7 +250,6 @@ function subvMatch(r) {
 
 const BUDGET_COMMON = new Set('бюджет територіальної громади міської селищної сільської міста обласний області району районний'.split(' '));
 const BEN_COMMON = new Set('village city settlement council councils territorial community department capital construction road management state military regional administration oblast district executive committee of the and for housing communal services education culture youth sport healthcare'.split(' '));
-const stem = (w) => w.slice(0, Math.max(5, Math.min(7, w.length - 2)));
 function budgetMatch(r, lines, region) {
   if (!lines.length) return null;
   const tt = r.t || {};

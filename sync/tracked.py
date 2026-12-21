@@ -15,7 +15,6 @@ contract when its purpose names the contract number; other payments between
 the same parties during the contract are kept as "possibly related".
 """
 import json
-import os
 import re
 import urllib.request
 from datetime import date, timedelta
@@ -502,6 +501,10 @@ def sync_one(req, old, tenders_by_org, treasury_by_org, log=print):
     partial = bool(eib_kind)
     # The loan's part, read back from the VAT the buyer paid on it (acts less the buyer's payments).
     eib_paid = compliance.eib_from_vat(pays, acts)
+    # A payment that is all VAT, times five, is a rough figure: with the buyer's own it is never more than the price.
+    if eib_paid and eib_paid.get("estimated") and value and eib_paid["total"] > value:
+        over = min(eib_paid["total"] - value, eib_paid["estimated"])
+        eib_paid.update(eib=round(eib_paid["eib"] - over, 2), estimated=round(eib_paid["estimated"] - over, 2), total=round(eib_paid["total"] - over, 2))
     # Mindev's register says what the loan paid: it wins over the estimate from the VAT. A zero
     # there says only that no tranche of this contract is in the register yet: then the estimate
     # stays, and so does "payments by other routes are not seen" (no false debt).

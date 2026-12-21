@@ -42,8 +42,6 @@ function settingsPage() {
 
 // ---- Google Drive export ------------------------------------------------------------------------------
 
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const footer = () => `<p><i>${esc(t('drv.footer', { at: ftime(new Date()), v: APP.version }))}</i></p>`;
 
 
 

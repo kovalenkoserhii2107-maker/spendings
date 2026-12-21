@@ -25,7 +25,6 @@ import re
 import shutil
 import sys
 import traceback
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -533,6 +533,15 @@ export async function importRegistry(rows, meta, onProgress) {
 
 // A field to remove in updateRegistry (a lowered 3 drops its sign-off and its fact).
 export const DEL = () => fb.deleteField();
+// The procurements linked to a sub-project, added and taken off one by one (arrayUnion / arrayRemove),
+// never as a whole list: a long refresh or a colleague's page holds an older list, and writing it
+// back would wipe what was linked meanwhile. `auto`: linked by the name, not by hand.
+export function linkTids(code, { add = [], remove = [], auto = false }) {
+  const link = {};
+  if (add.length) Object.assign(link, { tids: fb.arrayUnion(...add), off: fb.arrayRemove(...add) }, auto ? { auto: fb.arrayUnion(...add) } : {});
+  if (remove.length) Object.assign(link, { tids: fb.arrayRemove(...remove), auto: fb.arrayRemove(...remove), off: fb.arrayUnion(...remove) });
+  return updateRegistry(code, { link });
+}
 
 // The sub-project's journal: comments, visits, checks and tasks, one document each, so two
 // people writing at once never overwrite each other (registry/{code}/entries/{id}).

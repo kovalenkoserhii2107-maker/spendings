@@ -225,7 +225,6 @@ function registryCard(code, tab, sub) {
   const r = REG.rows.get(code) || [...REG.rows.values()].find((x) => x.code === code);
   if (!REG.access) return registryPage();
   if (!r) return [backRow('#/'), h('div', { class: 'card empty section' }, REG.rows.size ? t('pz.notFound') : t('ui.loading'))];
-  const tt = r.t || {};
   tab = String(tab || '').split('#')[0];
   tab = SP_TABS.includes(tab) ? tab : 'overview';
   const st = spStage(r), tracked = spTracked(r), news = spNews(tracked);
@@ -366,7 +365,7 @@ function spContracts(r) {
   return out.sort((a, b) => (C_ORDER[a.c.status] ?? 3) - (C_ORDER[b.c.status] ?? 3) || String(b.c.signed || '').localeCompare(String(a.c.signed || '')));
 }
 function contractFacts(r, it) {
-  const { t0, c, role } = it;
+  const { c, role } = it;
   const row = ((state.trackedIndex || {}).items || []).find((y) => y.key === c.id || y.contract_id === c.id) || null;
   const mrd = r.mrd || {};
   const mc = (mrd.contracts || []).find((x) => x.number && c.number && normNo(x.number) === normNo(c.number))
@@ -592,8 +591,8 @@ function addSpDialog(r0) {
         for (const [k, v] of Object.entries(fields)) ov[k] = String(v || '') === String(table[k] || '') ? cloud.DEL() : v;
         patch = { overrides: ov };
       }
-      if (ids.length) patch.link = { tids: [...new Set(((r0 && r0.link && r0.link.tids) || []).concat(ids))], off: [] };
       await cloud.updateRegistry(c, patch);
+      if (ids.length) await cloud.linkTids(c, { add: ids });
       closeSheet();
       location.hash = '#/sp/' + encodeURIComponent(c);
       toast(rt(r0 ? 'spSaved' : 'spAdded', { code: c }));
@@ -831,7 +830,7 @@ function procItems(r) {
   return items;
 }
 // One procedure: what it is, how it went, what came of it, what the rules say, what the team did.
-function procItem(r, it, save, linkIds, off) {
+function procItem(r, it, save) {
   const { t0, x, tid } = it;
   const c = t0 ? ((t0.contracts || []).filter((k) => k.status !== 'cancelled').sort((a, b) => String(b.signed || '').localeCompare(String(a.signed || '')))[0] || null) : null;
   const sup = c ? (c.suppliers || [])[0] || {} : null;
@@ -840,7 +839,6 @@ function procItem(r, it, save, linkIds, off) {
   const v = tenderVerdict(r, x || { kind: { works: 'W', ts: 'TS', csc: 'IC' }[it.role], pz: tid });
   const srv = serverRules(tid);
   const row = tid ? ((state.trackedIndex || {}).items || []).find((y) => y.tid === tid && (!c || y.key === c.id || y.contract_id === c.id)) : null;
-  const org = t0 ? { edrpou: t0.buyer, name: t0.buyer_name, role: 'buyer' } : null;
   // Each badge opens what it says: the State Audit's monitorings, the complaints and the bids.
   const chip = (cls, text, open) => h('button', { type: 'button', class: 'sev ' + cls + ' as-btn', onclick: open }, text);
   const flags = [
@@ -862,7 +860,7 @@ function procItem(r, it, save, linkIds, off) {
         h('a', { class: 'btn btn-sm btn-dark', href: '#/sp/' + encodeURIComponent(r.code) + '/procurement/' + encodeURIComponent(procKey(it, r)) }, rt('pdOpenBtn')),
         row ? h('a', { class: 'btn btn-sm', href: '#/tracked/' + row.key }, rt('pDossier'))
           : c && ['active'].includes(c.status) ? h('span', { class: 'faint small' }, isMine(r) ? rt('pAuto') : rt('pNotMine')) : null,
-        tid ? actionMenu('', [[rt('unlink'), () => save(linkIds.filter((y) => y !== tid), [...new Set(off.concat(tid))]), 'x', rt('pUnlinkHint')]], 'more') : null)),
+        tid ? actionMenu('', [[rt('unlink'), () => save([], [tid]), 'x', rt('pUnlinkHint')]], 'more') : null)),
     h('div', { class: 'proc-title clamp' }, (t0 && t0.title) || (x && x.name) || '—'),
     h('dl', { class: 'proc-facts' },
       h('div', null, h('dt', null, rt('pMethod')), h('dd', null, (t0 && t0.method ? label('pzt.', t0.method) : x && x.method) || '—')),
@@ -881,12 +879,16 @@ function procItem(r, it, save, linkIds, off) {
     flags.length || verdict || (srv && srv.bad.length) ? h('div', { class: 'proc-checks' }, flags, verdict) : null,
     tid ? h('footer', { class: 'proc-foot' }, h('span', { class: 'faint small' }, rt('pMarks')), marksRow(r, tid)) : null);
 }
+// The sub-project as it is now with these procurements linked (just saved, maybe not back yet).
+function withLinks(r, add) {
+  const cur = spRowOf(r.code) || r, link = cur.link || {};
+  return Object.assign({}, cur, { link: { tids: [...new Set((link.tids || []).concat(add))], off: (link.off || []).filter((y) => !add.includes(y)), auto: link.auto || [] } });
+}
 function procurementTab(r) {
   const pz = r.pz || {};
   const tids = spTids(r);
-  const linkIds = (r.link && r.link.tids) || [];
-  const off = (r.link && r.link.off) || [];
-  const save = (tidsNew, offNew) => cloud.updateRegistry(r.code, { link: { tids: tidsNew, off: offNew } });
+  // Linking and unlinking touch only the procurements named, whatever the page was drawn from.
+  const save = (add, remove) => cloud.linkTids(r.code, { add: add || [], remove: remove || [] });
   const items = procItems(r);
   const status = h('span', { class: 'muted small' });
   const refresh = h('button', { class: 'btn btn-sm', onclick: async (e) => { e.currentTarget.disabled = true; fill(status, t('ui.loading')); try { await refreshSp(r); fill(status, ''); } catch (err) { fill(status, err.message); e.currentTarget.disabled = false; } } }, icon('refresh'), rt('refresh'));
@@ -924,7 +926,7 @@ function procurementTab(r) {
   const primary = h('section', { class: 'card pad section proc-group' },
     h('h2', { class: 'card-title' }, rt('pMainTitle')),
     h('p', { class: 'small' }, basisLine(r)),
-    prim.length ? h('div', { class: 'proc-list' }, prim.map((it) => procItem(r, it, save, linkIds, off))) : h('p', { class: 'muted small' }, rt('pNoMain')));
+    prim.length ? h('div', { class: 'proc-list' }, prim.map((it) => procItem(r, it, save))) : h('p', { class: 'muted small' }, rt('pNoMain')));
   // Section 2: the other procedures, each for information: the services by role, then the earlier works ones.
   const rest = items.filter((i) => !(i.tid && main.has(i.tid)));
   const groups = ['ts', 'csc', 'author', 'design', 'other', 'works'].map((role) => {
@@ -934,7 +936,7 @@ function procurementTab(r) {
     return h('section', { class: 'card pad section proc-group info' },
       h('h2', { class: 'card-title' }, rt(role === 'works' ? 'role_prev' : 'role_' + role), h('span', { class: 'count-inline' }, list.length)),
       h('p', { class: 'faint small' }, rt('pInfoOnly2')),
-      h('div', { class: 'proc-list' }, list.map((it) => procItem(r, it, save, linkIds, off))));
+      h('div', { class: 'proc-list' }, list.map((it) => procItem(r, it, save))));
   });
   // Possible procurements found by the sub-project's name: open when nothing is linked yet.
   const cands = (pz.cand || []).filter((x) => !tids.includes(x.tid));
@@ -944,13 +946,13 @@ function procurementTab(r) {
     cands.length > 1 ? h('div', { class: 'row', style: 'margin-bottom:10px' }, h('button', { class: 'btn btn-sm btn-dark', onclick: async (e) => {
       e.currentTarget.disabled = true;
       const all = cands.map((x) => x.tid);
-      await save([...new Set(linkIds.concat(all))], off.filter((y) => !all.includes(y)));
-      await refreshSp(Object.assign({}, r, { link: { tids: [...new Set(linkIds.concat(all))], off: off.filter((y) => !all.includes(y)) } }));
+      await save(all);
+      await refreshSp(withLinks(r, all));
     } }, rt('linkAll', { n: cands.length }))) : null,
     h('div', { class: 'qs-list' }, cands.map((x) => h('div', { class: 'qs-row' },
       h('div', null, h('span', { class: 'tag' }, t('rel.role.' + x.role)), ' ', h('span', { class: 'clamp' }, x.title),
         h('div', { class: 'cell-sub' }, join([x.tid, x.buyer_name, label('pzs.', x.status), x.value ? money(x.value.amount, x.value.currency) : null]))),
-      h('div', { class: 'qs-side' }, ext(pzUrl(x.tid), 'Prozorro'), h('button', { class: 'btn btn-sm btn-dark', onclick: () => save([...new Set(linkIds.concat(x.tid))], off.filter((y) => y !== x.tid)) }, rt('link'))))))) : null;
+      h('div', { class: 'qs-side' }, ext(pzUrl(x.tid), 'Prozorro'), h('button', { class: 'btn btn-sm btn-dark', onclick: () => save([x.tid]) }, rt('link'))))))) : null;
   // Adding one by hand: by its id, or searching Prozorro by the sub-project's name.
   const idInput = h('input', { class: 'input grow', placeholder: rt('linkPh'), 'aria-label': rt('linkTitle') });
   const linkMsg = h('div', { class: 'small' });
@@ -965,10 +967,9 @@ function procurementTab(r) {
         try { const d = await pzProxy({ action: 'tender', tid: id }); (d && d.tender && !d.tender.error ? ok : badIds).push(id); } catch (e) { badIds.push(id); }
       }
       if (!ok.length) { fill(linkMsg, h('span', { class: 'bad' }, rt('linkNotFound', { list: badIds.join(', ') }))); return; }
-      const next = { tids: [...new Set(linkIds.concat(ok))], off: off.filter((y) => !ok.includes(y)) };
-      await save(next.tids, next.off);
+      await save(ok);
       fill(linkMsg, rt('linkLoading'));
-      await refreshSp(Object.assign({}, r, { link: next }));
+      await refreshSp(withLinks(r, ok));
       idInput.value = '';
       fill(linkMsg, h('span', null, rt('linkDone', { list: ok.join(', ') }), badIds.length ? h('span', { class: 'bad' }, ' · ' + rt('linkNotFound', { list: badIds.join(', ') })) : null));
     } catch (e) {
@@ -978,7 +979,7 @@ function procurementTab(r) {
   idInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') linkBtn.click(); });
   const find = h('div');
   const searchByName = async () => {
-    const q = objectName((r.t || {}).name_uk || '').split(/\s+/).slice(0, 12).join(' ');
+    const q = objectName(spNameUk(r)).split(/\s+/).slice(0, 12).join(' ');
     if (q.length < 12) { fill(find, h('p', { class: 'muted small' }, t('qs.none'))); return; }
     fill(find, h('p', { class: 'muted small' }, t('ui.loading')));
     try {
@@ -986,7 +987,7 @@ function procurementTab(r) {
       const found = (d.items || []).filter((x) => !tids.includes(x.tid));
       fill(find, found.length ? h('div', { class: 'qs-list' }, found.map((x) => h('div', { class: 'qs-row' },
         h('div', null, h('span', { class: 'clamp' }, x.title), h('div', { class: 'cell-sub' }, join([x.tid, x.buyer_name, label('pzs.', x.status), x.value ? money(x.value.amount, x.value.currency) : null]))),
-        h('div', { class: 'qs-side' }, ext(pzUrl(x.tid), 'Prozorro'), h('button', { class: 'btn btn-sm btn-dark', onclick: () => save([...new Set(linkIds.concat(x.tid))], off.filter((y) => y !== x.tid)) }, rt('link'))))))
+        h('div', { class: 'qs-side' }, ext(pzUrl(x.tid), 'Prozorro'), h('button', { class: 'btn btn-sm btn-dark', onclick: () => save([x.tid]) }, rt('link'))))))
         : h('p', { class: 'muted small' }, t('qs.none')));
     } catch (e) { fill(find, h('p', { class: 'small bad' }, e.message)); }
   };
@@ -1011,7 +1012,6 @@ function procDetail(r, key) {
   if (!it) return [h('div', { class: 'card empty section' }, rt('pdNotFound'))];
   const { t0, x, tid } = it;
   const T = t0 || {}, X = x || {};
-  const linkIds = (r.link && r.link.tids) || [], off = (r.link && r.link.off) || [];
   const v = tenderVerdict(r, x || { kind: { works: 'W', ts: 'TS', csc: 'IC' }[it.role], pz: tid });
   const srv = serverRules(tid);
   const rows = tid ? ((state.trackedIndex || {}).items || []).filter((y) => y.tid === tid) : [];
@@ -1103,7 +1103,7 @@ function procDetail(r, key) {
       ? null : h('p', { class: 'muted small' }, rt('pdSheetHint'))) : null;
   const marks = tid ? h('div', { class: 'card pad section' }, h('h2', { class: 'card-title' }, rt('pdMarks')), marksRow(r, tid),
     h('div', { class: 'row', style: 'margin-top:12px' }, actionMenu(rt('pdMore'), [[rt('unlink'), async () => {
-      await cloud.updateRegistry(r.code, { link: { tids: linkIds.filter((y) => y !== tid), off: [...new Set(off.concat(tid))] } }); location.hash = back;
+      await cloud.linkTids(r.code, { remove: [tid] }); location.hash = back;
     }, 'x', rt('pUnlinkHint')]]))) : null;
   // A procedure the monitor follows: its own snapshot has the timeline, awards, price check, documents.
   const deep = h('div');
@@ -1134,7 +1134,6 @@ function procDetail(r, key) {
 const DOCF = { q: '', kind: '' };
 const DOC_KINDS = ['tender', 'contract', 'change', 'sasu', 'link'];
 function docsTab(r) {
-  const tt = r.t || {};
   // The search and the kind belong to one sub-project: another one opens with all its documents.
   if (DOCF.code !== r.code) Object.assign(DOCF, { code: r.code, q: '', kind: '' });
   const items = procItems(r).slice().sort((a, b) => PROC_ROLES.indexOf(a.role) - PROC_ROLES.indexOf(b.role) || String(b.day || '').localeCompare(String(a.day || '')));
@@ -1245,7 +1244,7 @@ const kindLabel = (k) => { const a = activityOf(k); return a ? rt('kind_' + a.re
 const myExpert = () => (REG.profile && REG.profile.expert) || (REG.access && REG.access.expert) || (state.user && (state.user.displayName || state.user.email)) || '';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function saveWork(r, change) {
-  const w = JSON.parse(JSON.stringify(r.work || {}));
+  const w = JSON.parse(JSON.stringify((spRowOf(r.code) || r).work || {}));  // as it is now, not as the page was drawn
   w.tasks = w.tasks || []; w.log = w.log || []; w.marks = w.marks || {}; w.guarantees = w.guarantees || [];
   change(w);
   return cloud.updateRegistry(r.code, { work: w });

@@ -335,8 +335,9 @@ def funding(subv, value, paid_total, acts, eib_paid, start, today):
 _OTHERS = [None]
 
 
-def contractor_record(code, own_key):
-    """Other EIB and on-control contracts of the same contractor with a serious signal."""
+def contractor_record(code, own_key, own=None):
+    """Other EIB and on-control contracts of the same contractor with a serious signal. `own`: this
+    contract's (procedure, number): it may be on control twice, as the procurement and as the contract."""
     if not code:
         return None
     if _OTHERS[0] is None:
@@ -365,9 +366,10 @@ def contractor_record(code, own_key):
     mine = [r for r in _OTHERS[0] if code in r["codes"] and r["key"] != own_key]
     seen, out = set(), []
     for r in mine:
-        if r["key"] in seen:
+        same = (r.get("tid"), (r.get("number") or "").strip())
+        if r["key"] in seen or (same[1] and (same == own or same in seen)):
             continue
-        seen.add(r["key"])
+        seen |= {r["key"], same}
         out.append({k: v for k, v in {"tid": r["tid"], "number": r["number"], "bad": sorted(set(r["bad"]))}.items() if v})
     prof = contractor.load(code, DATA)
     return {k: v for k, v in {"contracts": len(out), "troubled": [x for x in out if x.get("bad")][:10],
@@ -611,7 +613,8 @@ def card(t, c, tc, signals, totals, acts_sum, paid, audit, advance, own_key, tod
     coll = [f for f in t.get("collusion") or [] if not f.get("lot") or not lot or f.get("lot") == lot] + owner_links(t, c)
     pc = price_check(t, c, pr, related, contract_stage)
     lg = legal_card(((c or {}).get("suppliers") or [{}])[0].get("code"), (c or {}).get("signed"), today) if contract_stage else None
-    record = contractor_record(((c or {}).get("suppliers") or [{}])[0].get("code"), own_key) if contract_stage else None
+    record = contractor_record(((c or {}).get("suppliers") or [{}])[0].get("code"), own_key,
+                               (t.get("tid"), ((c or {}).get("number") or "").strip())) if contract_stage else None
     value = ((c or {}).get("value") or {}).get("amount") or (t.get("value") or {}).get("amount")
     fund = funding(subv, value, paid, acts, eib_paid, (c or {}).get("start") or (c or {}).get("signed"), today) if contract_stage else None
     code = ((c or {}).get("suppliers") or [{}])[0].get("code")

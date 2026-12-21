@@ -774,7 +774,6 @@ function tenderDossier(id, s, pick) {
   const t0 = s.tender;
   const seen = getTrackedSeen();
   const events = (s.history || []).filter((e) => e.type !== 'tracked');
-  const org = { edrpou: t0.buyer, name: t0.buyer_name, role: 'buyer' };
   const off = isTracked(id) ? h('button', { class: 'btn btn-sm', onclick: async () => {
     if (!confirm(t('tr.offConfirm'))) return;
     try { await cloud.untrack(id); if (typeof regNoTrack === 'function') regNoTrack(id, (trackedRow(id) || {}).tid); location.hash = backTo((trackedRow(id) || {}).tid); } catch (e) { toast(e.message, { bad: true }); }

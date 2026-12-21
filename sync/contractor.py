@@ -13,7 +13,7 @@ import os
 import re
 import time
 import urllib.parse
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 import prozorro
 
