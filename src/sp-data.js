@@ -401,7 +401,13 @@ async function refreshSp(r) {
   }
   const tenders = [];
   for (const tid of tids) {
-    try { tenders.push((await pzProxy({ action: 'tender', tid })).tender); } catch (e) { tenders.push({ tid, error: e.message.slice(0, 200) }); }
+    try { tenders.push((await pzProxy({ action: 'tender', tid })).tender); }
+    catch (e) {
+      // Prozorro did not answer: what was read before stays (with the failure noted), or the
+      // sub-project would lose its main contract until the next reading.
+      const was = ((now().pz || r.pz || {}).tenders || []).find((x) => x.tid === tid && !x.error);
+      tenders.push(was ? Object.assign({}, was, { stale: e.message.slice(0, 200) }) : { tid, error: e.message.slice(0, 200) });
+    }
   }
   tenders.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const pz = { at: new Date().toISOString(), tenders };
@@ -463,16 +469,31 @@ function autoRows() {
   return [...REG.rows.values()].filter((r) => isMine(r) && spStage(r).stage !== 'withdrawn' && (spTids(r).length || spNameUk(r)));
 }
 // Followed items of this user that should go: their sub-project is someone else's, or they ended.
+// The works contracts Mindev's register pays under a sub-project whose procurement is not among its own
+// (or its lots'): matched by the number, or by the day of signing. A sure sign of a missing link.
+const mrdNo = (x) => normNo(String(x || '').split(/[,\n;]/)[0]);
+function mrdMissing(r) {
+  const ms = ((r.mrd || {}).contracts || []).filter((c) => c.role === 'works' && mrdNo(c.number));
+  if (!ms.length || ((r.pz || {}).tenders || []).some((t0) => t0.error)) return [];
+  const fam = [r].concat([...REG.rows.values()].filter((x) => String(x.code).startsWith(r.code + '#')));
+  const cs = fam.flatMap((x) => ((x.pz || {}).tenders || []).flatMap((t0) => t0.contracts || []));
+  const like = (a, b) => !!a && !!b && (a === b || (a.length > 3 && b.startsWith(a)) || (b.length > 3 && a.startsWith(b)));
+  const days = (a, b) => (a && b ? Math.abs(dayDiff(String(a).slice(0, 10), String(b).slice(0, 10))) : 999);
+  return ms.filter((m) => !cs.some((c) => like(mrdNo(m.number), mrdNo(c.number)) || days(m.date, c.signed) < 4));
+}
 function endedPicks() {
   const out = [];
   const unlinked = new Set([...REG.rows.values()].filter(isMine).flatMap((r) => (r.link || {}).off || []));
+  // A contract Mindev's register pays under one's sub-project stays on control, linked or not.
+  const mrdNos = new Set([...REG.rows.values()].filter(isMine).flatMap((r) => ((r.mrd || {}).contracts || []).map((c) => mrdNo(c.number))).filter(Boolean));
+  const inMrd = (no) => mrdNos.has(mrdNo(no));
   for (const id of state.mine.tracked.keys()) {
     const row = trackedRow(id);
     if (!row) continue;
     const r = spOfTid(row.tid);
     // Taken off one's sub-project (a look-alike linked by its name): off control too. One's own
     // pick outside the registry stays as it is.
-    if (!r) { if (unlinked.has(row.tid)) out.push(id); continue; }
+    if (!r) { if (unlinked.has(row.tid) && !inMrd(row.number)) out.push(id); continue; }
     if (!isMine(r)) { out.push(id); continue; }
     if (row.kind === 'tender' && ['unsuccessful', 'cancelled'].includes(row.tender_status)) { out.push(id); continue; }
     // The works contracts of one's own sub-projects stay, finished or not (risk 4 is rated on them).
@@ -739,7 +760,8 @@ function primaryWorks(r) {
   cs.sort((a, b) => String(b.c.signed || '').localeCompare(String(a.c.signed || '')));
   const running = works.filter((t0) => RUN.includes(t0.status) && !(t0.contracts || []).some((c) => c.status === 'active'))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
-  const live = cs.find((x) => x.c.status === 'active') || null;
+  // Of several in force the biggest: additional works signed later do not take the main one's place.
+  const live = cs.filter((x) => x.c.status === 'active').sort((a, b) => vOf(b.t0, b.c) - vOf(a.t0, a.c))[0] || null;
   const last = cs[0] || null;
   let v = null;
   const of = (mode, c, t0, extra) => Object.assign({ mode, contract: c, tender: t0, trackedRow: rowOf(c), sheetRow: t0 ? sheetOf(t0) : null }, extra || {});

@@ -64,7 +64,7 @@ function registryPage() {
   const F = (r) => facts.get(r.code);
   const tests = {
     attention: (r) => F(r).attention, late: (r) => !!F(r).st.late, signals: (r) => F(r).news.signals.length > 0,
-    high: (r) => F(r).rating === 3, nolink: (r) => !spTids(r).length, nocontract: (r) => ['prep', 'tender', 'retender'].includes(F(r).st.stage),
+    high: (r) => F(r).rating === 3, mrdmiss: (r) => mrdMissing(r).length > 0, nolink: (r) => !spTids(r).length, nocontract: (r) => ['prep', 'tender', 'retender'].includes(F(r).st.stage),
   };
   const SORTS = {
     code: (a, b) => a.code.localeCompare(b.code),
@@ -98,7 +98,7 @@ function registryPage() {
     const shown = (REGF.which ? pool.filter(tests[REGF.which]) : pool).sort(SORTS[REGF.sort]);
     const count = (k) => pool.filter(tests[k]).length;
     fill(chipsBox, pills([['', rt('all'), pool.length], ['attention', rt('fAttention'), count('attention')], ['late', rt('fLate'), count('late')], ['signals', rt('fSignals'), count('signals')],
-      ['high', rt('fHigh'), count('high')], ['nolink', rt('fNoLink'), count('nolink')], ['nocontract', rt('fNoContract'), count('nocontract')]]
+      ['high', rt('fHigh'), count('high')], ['mrdmiss', rt('fMrdMiss'), count('mrdmiss')], ['nolink', rt('fNoLink'), count('nolink')], ['nocontract', rt('fNoContract'), count('nocontract')]]
       .filter((p) => p[0] === '' || p[2] || p[0] === REGF.which), REGF.which, (v) => { REGF.which = v; REGF.page = 0; draw(); }));
     REG.shown = shown;  // "those the list shows" for the export centre
     pagedList(list, shown, REGF.page, { noSum: true }, (p) => { REGF.page = p; draw(); }, registryTable);
@@ -752,7 +752,7 @@ function reconcileCard(r) {
   return h('div', { class: 'card pad section' },
     h('div', { class: 'card-head' }, h('h2', { class: 'card-title' }, rt('rcTitle')),
       diff ? h('span', { class: 'sev medium' }, rt('rcDiff', { n: diff })) : h('span', { class: 'sev ok' }, rt('rcSame'))),
-    h('p', { class: 'faint small' }, basisLine(r)),
+    h('p', { class: 'faint small' }, basisLine(r)), mrdMissingNote(r),
     h('div', { class: 'scroll' }, h('table', { class: 'stack-mobile rc' },
       h('thead', null, h('tr', null, [rt('rcField'), rt('rcTable'), rt('rcLive'), rt('rcSource')].map((x) => h('th', null, x)))),
       h('tbody', null, rows.map(([f, a, b, same, src]) => h('tr', { class: a != null && b != null && !same ? 'row-warn' : '' },
@@ -879,6 +879,11 @@ function procItem(r, it, save) {
     flags.length || verdict || (srv && srv.bad.length) ? h('div', { class: 'proc-checks' }, flags, verdict) : null,
     tid ? h('footer', { class: 'proc-foot' }, h('span', { class: 'faint small' }, rt('pMarks')), marksRow(r, tid)) : null);
 }
+// Mindev pays a contract whose procurement is not here: named with its date, to be found and linked.
+function mrdMissingNote(r) {
+  const ms = mrdMissing(r);
+  return ms.length ? h('div', { class: 'notice section' }, icon('alert'), ' ', rt('mrdMissing', { list: ms.map((m) => '№ ' + String(m.number).replace(/\s+/g, ' ').trim() + (m.date ? ' ' + rt('mrdFrom', { date: fdate(String(m.date).slice(0, 10)) }) : '')).join('; ') })) : null;
+}
 // The sub-project as it is now with these procurements linked (just saved, maybe not back yet).
 function withLinks(r, add) {
   const cur = spRowOf(r.code) || r, link = cur.link || {};
@@ -996,7 +1001,7 @@ function procurementTab(r) {
     h('p', { class: 'muted small' }, rt('linkHint')),
     h('div', { class: 'row add-row' }, idInput, linkBtn, h('button', { class: 'btn', onclick: searchByName }, icon('search'), rt('findByName'))),
     linkMsg, find);
-  return [summary, items.length ? primary : h('div', { class: 'card empty section' }, rt('notLinked'))].concat(groups, [candBox, addBox]);
+  return [summary, mrdMissingNote(r), items.length ? primary : h('div', { class: 'card empty section' }, rt('notLinked'))].concat(groups, [candBox, addBox]);
 }
 
 // ---- one procedure in full ------------------------------------------------------------------------

@@ -184,7 +184,8 @@ async function pzProxy(params, tries = 4) {
   const res = await fetch(PZ_PROXY + '?' + new URLSearchParams(params));
   const d = await res.json();
   // Prozorro allows about 60 requests a minute: over it ("429"), wait and ask again.
-  if (d.error && /429/.test(String(d.error)) && tries > 1) {
+  // "Address unavailable" is Google's own passing failure to reach Prozorro: the same.
+  if (d.error && /429|Address unavailable|timed? ?out|50[234]/i.test(String(d.error)) && tries > 1) {
     await new Promise((ok) => setTimeout(ok, (5 - tries) * 4000 + 3000));
     return pzProxy(params, tries - 1);
   }
