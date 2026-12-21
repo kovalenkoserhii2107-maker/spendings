@@ -102,7 +102,7 @@ function entryRow(r, x, redraw) {
     x.done = e.target.checked; x.doneAt = today(); redraw && redraw();
     try { await cloud.updateEntry(r.code, x.id, { done: x.done, doneAt: x.done ? today() : null, doneBy: x.done ? myExpert() : null }); } catch (err) { toast(err.message, { bad: true }); }
   } }) : null;
-  return h('div', { class: 'w-item log' + (late ? ' late' : '') + (x.done && isTask ? ' done' : '') },
+  return h('div', { class: 'w-item log' + (isTask ? ' task' : '') + (late ? ' late' : '') + (x.done && isTask ? ' done' : '') },
     tick || kindTag, h('div', null, tick ? kindTag : null, body),
     h('span', { class: 'w-date num' }, isTask ? (x.due ? fdate(x.due) : rt('wNoDate')) : x.day ? fdate(x.day) : x.at ? fdate((x.at instanceof Date ? x.at.toISOString() : String(x.at)).slice(0, 10)) : '—'),
     h('span', { class: 'tl-act' },

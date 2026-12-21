@@ -721,7 +721,7 @@ function primaryWorks(r) {
   // The main works are the big ones (the loan's millions); additional works, small repairs and the like
   // go beside them, for information. "Big": from 30% of the largest signed works contract (of the
   // largest works procedure while none is signed). Once that largest contract is no longer in force,
-  // what is signed or tendered after it (from 10% of it) carries the works on: the rest of the object.
+  // what is signed or tendered after it (from 15% of it) carries the works on: the rest of the object.
   const vOf = (t0, c) => ((c && c.value) || {}).amount || (t0.value || {}).amount || 0;
   const aux = (t0) => AUX_WORKS.test(t0.title || '');
   const topX = allCs.slice().sort((a, b) => vOf(b.t0, b.c) - vOf(a.t0, a.c))[0] || null;
@@ -731,7 +731,7 @@ function primaryWorks(r) {
   const top = Math.max(topX ? vOf(topX.t0, topX.c) : 0, topTender);
   const after = topX && topX.c.status !== 'active' ? String(topX.c.signed || '') : '';
   // A contract ended early may show only what was paid: its procedure's sum counts too.
-  const main = (t0, c, day) => !aux(t0) && (!top || Math.max(vOf(t0, c), (t0.value || {}).amount || 0) >= top * 0.3 || (after && String(day || '') > after && vOf(t0, c) >= top * 0.1));
+  const main = (t0, c, day) => !aux(t0) && (!top || Math.max(vOf(t0, c), (t0.value || {}).amount || 0) >= top * 0.3 || (after && String(day || '') > after && vOf(t0, c) >= top * 0.15));
   let cs = allCs.filter((x) => main(x.t0, x.c, x.c.signed));
   let works = allWorks.filter((t0) => main(t0, null, t0.date) || cs.some((x) => x.t0 === t0));
   if (!cs.length && !works.length) cs = allCs.slice();  // only additional works signed: they are all there is

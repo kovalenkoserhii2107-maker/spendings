@@ -1202,3 +1202,25 @@ tr.faint-row td { color: var(--muted); }
 
 /* A Ukrainian name translated from the table's English one */
 .mt-tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--soft); color: var(--faint); font-size: 11px; font-weight: 700; vertical-align: 2px; letter-spacing: .02em; }
+
+/* The journal's form and filters: a list of long procurement names never widens the page */
+.tl-form { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.tl-form-row { min-width: 0; }
+.tl-form-row .select, .chips-row .select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+  .w-item.log { grid-template-columns: minmax(0, 1fr) auto; }
+  .w-item.log > * { grid-column: 1 / -1; justify-self: start; min-width: 0; }
+  .w-item.log > .w-date { grid-column: 1; align-self: center; }
+  .w-item.log > .tl-act { grid-column: 2; justify-self: end; }
+  .w-item.log.task { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .w-item.log.task > input { grid-column: 1; margin-top: 4px; }
+  .w-item.log.task > input + div { grid-column: 2 / -1; }
+  .w-item.log.task > .w-date { grid-column: 2; }
+  .w-item.log.task > .tl-act { grid-column: 3; }
+  .w-item.marks { grid-template-columns: minmax(0, 1fr); }
+}
+/* The information block's rows: long contract numbers break instead of widening the page */
+.addp-list, .addp-row, .addp-main, .addp-sub { min-width: 0; }
+.addp-sub, .addp-main { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .addp-row { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .cell-sub { overflow-wrap: anywhere; } }
