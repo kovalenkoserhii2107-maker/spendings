@@ -158,6 +158,13 @@ function scoresOf(r) {
   return { scores: out, from, suggested: sug, conflict };
 }
 const ratedCount = (sc) => SCORE_KEYS.filter((k) => sc[k] != null).length;
+// How much of the rating the expert stands behind (own or the table's) and how much is only the app's
+// suggestion: "8 of 8 rated" would hide that nobody has looked yet.
+function ratedLine(sc) {
+  const hints = SCORE_KEYS.filter((k) => sc.from[k] === 'hint').length;
+  return rt(hints ? 'ratedMixed' : 'ratedOf', { n: ratedCount(sc.scores) - hints, hints });
+}
+const overallText = (sc, n) => rt(SCORE_KEYS.some((k) => sc.from[k] === 'hint') ? 'overallPre' : 'overall', { n });
 // Overall Rating exactly as the workbook's column M computes it (blank ratings count as 0).
 function overallRating(sc) {
   if (SCORE_KEYS.every((k) => sc[k] == null)) return null;
@@ -212,6 +219,9 @@ function sameStem(w, x) {
 // numbers of its English one. The region (from the code) breaks ties.
 // The line of the CMU distribution chosen by hand (the passport's subvKey) wins over the search.
 const subvKeyOf = (p) => [p.nreg, p.name || p.budget].join('|');
+// A line without a name is a whole community's money, shared by all its projects: never shown as the
+// sub-project's own, only named as what it is.
+const subvShared = (p) => !!p && !p.name;
 function subvMatch(r) {
   if (!SUBV || !SUBV.projects.length) return null;
   if (r._subv !== undefined && r._subvFor === (r.t || {}).subvKey) return r._subv;

@@ -116,11 +116,13 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.q
 
 // Search and its filter fields: in one row on a wide screen; on a phone the search and a "Filters (n)"
 // button, the fields opening under it.
-function filterBar(search, fields, active) {
-  const box = h('div', { class: 'filter-fields' }, fields);
-  const toggle = h('button', { class: 'btn filter-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => {
-    const open = box.classList.toggle('open');
-    toggle.setAttribute('aria-expanded', String(open));
+function filterBar(search, fields, active, open, onToggle, onReset) {
+  const box = h('div', { class: 'filter-fields' + (open ? ' open' : '') }, fields.filter(Boolean).map(([label, el]) => h('label', { class: 'filter-field' }, h('span', null, label), el)),
+    active ? h('button', { class: 'linkish filter-reset', type: 'button', onclick: onReset }, t('ui.filtersReset')) : null);
+  const toggle = h('button', { class: 'btn filter-toggle', type: 'button', 'aria-expanded': String(!!open), onclick: () => {
+    const now = box.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(now));
+    onToggle(now);
   } }, t('ui.filters'), active ? h('em', { class: 'count' }, active) : null);
   return h('div', { class: 'table-tools filters' }, search, toggle, box);
 }

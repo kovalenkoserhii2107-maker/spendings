@@ -67,7 +67,7 @@ function openRiskDrawer(r, k) {
     h('div', { class: 'card pad' },
       h('div', { class: 'row' }, h('span', { class: 'score-pick s' + (score || 0) }, score != null ? String(score) : '–'),
         h('span', { class: 'small muted' }, rt('from_' + (sc.from[k] || 'none'))),
-        sc.conflict[k] ? h('span', { class: 'small bad' }, '⚡ ' + rt('conflictLine', { sug: sc.conflict[k], score })) : null),
+        sc.conflict[k] ? h('span', { class: 'small bad' }, rt('conflictLine', { sug: sc.conflict[k], score })) : null),
       h('h3', { class: 'card-sub', style: 'margin-top:12px' }, rt('ruleLabel')), h('p', { class: 'small' }, rt('rule_' + k)),
       h('h3', { class: 'card-sub' }, rt('drReckoning')),
       items.length ? h('div', { class: 'checklist one' }, items.map((x) => h('div', { class: 'chk ' + (x.level === 'high' ? 'bad' : x.level === 'medium' ? 'warn' : 'na') },

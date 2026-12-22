@@ -1,7 +1,7 @@
 // The list of sub-projects and the sub-project card: contracts, procurement, procedure, documents, work.
 // ---- list ------------------------------------------------------------------------------------
 
-const REGF = { expert: null, programme: '', region: '', stage: '', which: '', sort: 'code', q: '', page: 0 };
+const REGF = { expert: null, programme: '', region: '', stage: '', which: '', sort: 'code', q: '', page: 0, open: false };
 // The oblast of a sub-project: the first two letters of its code (KV — Київська).
 const spRegion = (r) => REGION_OF[String(r.code || '').slice(0, 2)] || '';
 
@@ -92,32 +92,38 @@ function registryPage() {
     });
   }
   const list = h('div'), chipsBox = h('div', { class: 'chips-row' });
+  const RARE = [['late', rt('fLate')], ['signals', rt('fSignals')], ['nolink', rt('fNoLink')], ['mrdmiss', rt('fMrdMiss')]];
+  const isRare = (k) => RARE.some((x) => x[0] === k);
   const draw = () => {
     const pool = base();
     if (REGF.which && !tests[REGF.which]) REGF.which = '';
     const shown = (REGF.which ? pool.filter(tests[REGF.which]) : pool).sort(SORTS[REGF.sort]);
     const count = (k) => pool.filter(tests[k]).length;
-    fill(chipsBox, pills([['', rt('all'), pool.length], ['attention', rt('fAttention'), count('attention')], ['late', rt('fLate'), count('late')], ['signals', rt('fSignals'), count('signals')],
-      ['high', rt('fHigh'), count('high')], ['mrdmiss', rt('fMrdMiss'), count('mrdmiss')], ['nolink', rt('fNoLink'), count('nolink')], ['nocontract', rt('fNoContract'), count('nocontract')]]
-      .filter((p) => p[0] === '' || p[2] || p[0] === REGF.which), REGF.which, (v) => { REGF.which = v; REGF.page = 0; draw(); }));
+    // Three everyday questions as chips; the rarer ones are in the Filters, and show here once chosen.
+    fill(chipsBox, pills([['', rt('all'), pool.length], ['attention', rt('fAttention'), count('attention')], ['high', rt('fHigh'), count('high')], ['nocontract', rt('fNoContract'), count('nocontract')]]
+      .concat(RARE.filter(([k]) => k === REGF.which).map(([k, name]) => [k, name, count(k)])), REGF.which, (v) => { const rare = isRare(REGF.which); REGF.which = v; REGF.page = 0; if (rare) render(); else draw(); }));
     REG.shown = shown;  // "those the list shows" for the export centre
     pagedList(list, shown, REGF.page, { noSum: true }, (p) => { REGF.page = p; draw(); }, registryTable);
   };
-  const set = (k) => (e) => { REGF[k] = e.target.value; REGF.page = 0; draw(); if (k === 'expert') drawRefresh(); };
+  const set = (k) => (e) => { REGF[k] = e.target.value; REGF.page = 0; render(); };
   const q = h('input', { class: 'input grow', type: 'search', value: REGF.q, placeholder: rt('search'), 'aria-label': rt('search'), oninput: () => { REGF.q = q.value; REGF.page = 0; draw(); } });
   draw();
   // Two levels: one's own sub-projects (kept up to date by themselves) and the whole mission
   // (for the portfolio and for reference: read only on request or from the table).
-  const nMine = rows.filter(isMine).length;
+  const nMine = rows.filter(isMine).length, mineOnly = REGF.expert === myManager();
   const scope = pills([[myManager(), rt('scopeMine'), nMine], ['', rt('scopeAll'), rows.length]],
-    REGF.expert === myManager() ? myManager() : REGF.expert ? null : '', (v) => { REGF.expert = v; REGF.page = 0; render(); });
+    mineOnly ? myManager() : '', (v) => { REGF.expert = v; REGF.page = 0; render(); });
   return [head, h('div', { class: 'scope-switch section' }, scope), h('div', { class: 'table-card section' },
     filterBar(q, [
-      select([['', rt('anyStage')]].concat(STAGES.map((x) => [x, rt('stage_' + x)])), REGF.stage, set('stage'), rt('colStage')),
-      select([['', rt('anyExpert')]].concat(experts.map((x) => [x, x])), REGF.expert, set('expert'), rt('colExpert')),
-      select([['', rt('anyProgramme')]].concat(progs.map((x) => [x, x])), REGF.programme, set('programme'), 'Programme'),
-      select([['', rt('anyRegion')]].concat(regions.map((x) => [x, x + ' (' + regionN[x] + ')'])), REGF.region, set('region'), rt('colRegion')),
-      select(Object.keys(SORTS).map((k) => [k, rt('sort_' + k)]), REGF.sort, set('sort'), rt('sortBy'))], [REGF.stage, REGF.expert, REGF.programme, REGF.region].filter(Boolean).length),
+      // The manager is asked for only in the whole mission: "My sub-projects" has already answered it.
+      mineOnly ? null : [rt('colExpert'), select([['', rt('anyExpert')]].concat(experts.map((x) => [x, x])), REGF.expert || '', set('expert'), rt('colExpert'))],
+      [rt('colStage'), select([['', rt('anyStage')]].concat(STAGES.map((x) => [x, rt('stage_' + x)])), REGF.stage, set('stage'), rt('colStage'))],
+      [rt('fldProgramme'), select([['', rt('anyProgramme')]].concat(progs.map((x) => [x, x])), REGF.programme, set('programme'), rt('fldProgramme'))],
+      [rt('colRegion'), select([['', rt('anyRegion')]].concat(regions.map((x) => [x, x + ' (' + regionN[x] + ')'])), REGF.region, set('region'), rt('colRegion'))],
+      [rt('fldOnly'), select([['', rt('fldAny')]].concat(RARE), isRare(REGF.which) ? REGF.which : '', set('which'), rt('fldOnly'))],
+      [rt('sortBy'), select(Object.keys(SORTS).map((k) => [k, rt('sort_' + k)]), REGF.sort, set('sort'), rt('sortBy'))],
+    ], [REGF.stage, !mineOnly && REGF.expert, REGF.programme, REGF.region, isRare(REGF.which)].filter(Boolean).length, REGF.open, (v) => { REGF.open = v; },
+    () => { Object.assign(REGF, { stage: '', programme: '', region: '', page: 0 }, mineOnly ? {} : { expert: '' }, isRare(REGF.which) ? { which: '' } : {}); render(); }),
     chipsBox,
     list)];
 }
@@ -187,9 +193,12 @@ function registryTable(rows) {
   if (!rows.length) return h('div', { class: 'empty' }, t('qs.none'));
   const L = { c: rt('colCode'), s: rt('colSp'), st: rt('colStage'), k: rt('colContract'), g: rt('colDone'), r: rt('colRisk'), w: rt('colWork') };
   const oneManager = !!REGF.expert;
+  // The expert's column only when somebody in the list has a task or a visit to show.
+  const withWork = (REG.shown || rows).some((r) => { const w = spWork(r); return w.next || w.lastVisit; });
+  const cols = ['c', 's', 'st', 'k', 'g', 'r'].concat(withWork ? ['w'] : []);
   return h('div', { class: 'scroll' }, h('table', { class: 'stack-mobile reg-table' },
-    h('colgroup', null, ['c', 's', 'st', 'k', 'g', 'r', 'w'].map((k) => h('col', { class: 'rc-' + k }))),
-    h('thead', null, h('tr', null, [L.c, L.s, L.st, L.k, L.g, L.r, L.w].map((x) => h('th', null, x)))),
+    h('colgroup', null, cols.map((k) => h('col', { class: 'rc-' + k }))),
+    h('thead', null, h('tr', null, cols.map((k) => h('th', null, L[k])))),
     h('tbody', null, rows.map((r) => {
       const tt = r.t || {};
       const m = mainContract(r);
@@ -210,10 +219,10 @@ function registryTable(rows) {
           : [h('b', null, st.pct != null ? st.pct + '%' : '—'), paidShare(r) != null ? h('div', { class: 'cell-sub' }, rt('paidShort', { pct: paidShare(r) })) : null]),
         td(L.r, null, h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
           rating ? h('span', { class: 'sev ' + ['', 'low', 'medium', 'high'][rating], title: rt('overall', { n: rating }) }, rt('riskShort', { n: rating })) : null,
-          (() => { const n = Object.keys(scoresOf(r).conflict).length; return n ? h('span', { class: 'sev high', title: rt('kpiConflict', { n }) }, '⚡ ' + n) : null; })(),
-          news.signals.length ? h('span', { class: 'sev high' }, rt('newSignals', { n: news.signals.length })) : null,
+          (() => { const n = Object.keys(scoresOf(r).conflict).length; return n ? h('span', { class: 'sev medium', title: rt('kpiConflict', { n }) }, rt('reviewShort', { n })) : null; })(),
+          news.signals.length ? h('span', { class: 'tag' }, rt('newSignals', { n: news.signals.length })) : null,
           news.alerts.length ? h('div', { class: 'alert-lines' }, news.alerts.slice(0, 3).map((a) => h('span', null, t('tra.' + a)))) : null)),
-        td(L.w, { class: 'small' }, wk.next ? h('div', { class: wk.next.due && wk.next.due < today() ? 'bad' : '' }, h('b', null, wk.next.due ? fdate(wk.next.due) : '—'), ' ', h('span', { class: 'clamp1' }, wk.next.text)) : null,
+        !withWork ? null : td(L.w, { class: 'small' }, wk.next ? h('div', { class: wk.next.due && wk.next.due < today() ? 'bad' : '' }, h('b', null, wk.next.due ? fdate(wk.next.due) : '—'), ' ', h('span', { class: 'clamp1' }, wk.next.text)) : null,
           h('div', { class: 'cell-sub' }, wk.lastVisit ? rt('lastVisit', { date: fdate(wk.lastVisit) }) : rt('noVisit'))));
     }))));
 }
@@ -313,12 +322,12 @@ function kpiTiles(r, pw, sc, overall, conflicts, base) {
   const f = mrdFacts(r), wait = f ? f.waiting.filter((x) => x.days > 15).length : 0;
   const status = ad ? ad.status : ({ adequate: 'adequate', insufficient: 'insufficient', suspended: 'suspended' })[Object.keys(ADEQ_RX).find((k) => ADEQ_RX[k].test(String(tt.funding || '')))] || null;
   const t3 = tile(base + '/finance', status === 'suspended' || status === 'insufficient' ? 'bad' : wait ? 'warn' : '', rt('kpiFunding'),
-    now != null ? fmtK(now) : +tt.subv_year > 0 ? money(+tt.subv_year) : '—',
-    join([status ? t('fa.st.' + status) : null, wait ? rt('kpiMrdWait', { n: wait }) : f ? rt('kpiMrdOk') : null]));
+    now != null && !subvShared(sv) ? fmtK(now) : +tt.subv_year > 0 ? money(+tt.subv_year) : '—',
+    join([now != null && subvShared(sv) ? rt('subvSharedNote', { sum: fmtK(now) }) : null, status ? t('fa.st.' + status) : null, wait ? rt('kpiMrdWait', { n: wait }) : f ? rt('kpiMrdOk') : null]));
   // 4. The overall rating; a lightning when the system sees more than is rated.
   const t4 = tile(base + '/overview#risks', overall === 3 ? 'bad' : overall === 2 ? 'warn' : overall === 1 ? 'ok' : 'na', rt('kpiRisk'),
-    overall ? rt('overall', { n: overall }) : '—', rt('ratedOf', { n: ratedCount(sc.scores) }),
-    conflicts.length ? h('span', { class: 'sub bad' }, '⚡ ' + rt('kpiConflict', { n: conflicts.length })) : null);
+    overall ? overallText(sc, overall) : '—', ratedLine(sc),
+    conflicts.length ? h('span', { class: 'sub bad' }, rt('kpiConflict', { n: conflicts.length })) : null);
   return h('div', { class: 'tiles kpi-tiles' }, t1, t2, t3, t4);
 }
 
@@ -330,7 +339,7 @@ function stageCard(r, st) {
   const steps = [
     // The edition in force; when it took the money away, what there was before.
     ['subvention', sv ? (() => { const am = sv.amounts || {}, eds = sv.editions || Object.keys(am).sort(), now = am[eds[eds.length - 1]] || 0, top = Math.max(0, ...Object.values(am).map(Number));
-      return now > 0 ? rt('stepSubv', { sum: fmtK(now) }) : top > 0 ? rt('stepSubvGone', { sum: fmtK(top) }) : rt('stepSubvZero'); })() : null, !!sv],
+      return now > 0 ? rt(subvShared(sv) ? 'stepSubvShared' : 'stepSubv', { sum: fmtK(now) }) : top > 0 ? rt('stepSubvGone', { sum: fmtK(top) }) : rt('stepSubvZero'); })() : null, !!sv],
     ['tender', works.length ? join([rt('stepTenders', { n: works.length }), st.failed ? rt('stepFailed', { n: st.failed }) : null, works[works.length - 1].issued ? fdate(works[works.length - 1].issued) : null,
       ['tender', 'retender'].includes(st.stage) && st.lastIssued ? rt('stepRunning', { n: dayDiff(st.lastIssued, today()) }) : null]) : null, works.length > 0],
     ['contract', st.signed ? join([fdate(st.signed), m && ((m.c.suppliers || [])[0] || {}).name]) : st.ended ? rt('stepEnded', { no: st.ended.number ? '№ ' + st.ended.number : '', date: fdate(st.ended.signed) }) : null, !!st.signed],
@@ -693,14 +702,14 @@ function risksCard(r) {
   const pending = SCORE_KEYS.filter((k) => sug[k] != null && (from[k] === 'hint' || conflict[k]));
   return h('div', { class: 'card pad', id: 'risks' },
     h('div', { class: 'card-head' }, h('h2', { class: 'card-title' }, rt('risks')),
-      overall ? h('span', { class: 'sev ' + ['', 'low', 'medium', 'high'][overall], title: rt('overallHint') }, rt('overall', { n: overall }), ' · ', rt('ratedOf', { n: ratedCount(scores) })) : null),
+      overall ? h('span', { class: 'sev ' + ['', 'low', 'medium', 'high'][overall], title: rt('overallHint') }, overallText({ from }, overall), ' · ', ratedLine({ scores, from })) : null),
     h('p', { class: 'small basis' }, h('b', null, basisLine(r))),
     h('p', { class: 'muted small' }, rt('risksHint')),
     ratedCount(scores) < 8 && overall ? h('p', { class: 'notice small' }, rt('unratedNote', { n: 8 - ratedCount(scores) })) : null,
     pending.length ? h('div', { class: 'row', style: 'margin-bottom:10px' }, h('button', { class: 'btn btn-sm btn-dark', onclick: () => {
       const raise = pending.filter((k) => !(scores[k] === 3 && sug[k] < 3));
       save(Object.fromEntries(raise.map((k) => [k, sug[k]])));
-    } }, icon('check'), rt('acceptHints', { n: pending.length })), conflicts.length ? h('span', { class: 'bad small' }, '⚡ ' + rt('kpiConflict', { n: conflicts.length })) : null) : null,
+    } }, icon('check'), rt('acceptHints', { n: pending.length })), conflicts.length ? h('span', { class: 'bad small' }, rt('kpiConflict', { n: conflicts.length })) : null) : null,
     h('div', { class: 'checklist' }, RISK_KEYS.map((k) => {
       const items = risk[k] || [];
       if (k === 'rx' && !items.length) return null;
@@ -713,7 +722,7 @@ function risksCard(r) {
         picker || h('span', { class: 'chk-ico' }, '!'),
         h('div', null,
           h('b', null, openRisk ? h('button', { class: 'linklike', type: 'button', onclick: openRisk }, rt(k)) : rt(k)),
-          conflict[k] ? h('div', { class: 'small bad' }, '⚡ ' + rt('conflictLine', { sug: conflict[k], score })) : null,
+          conflict[k] ? h('div', { class: 'small bad' }, rt('conflictLine', { sug: conflict[k], score })) : null,
           h('div', { class: 'small muted facts' }, items.length ? items.map((x, i) => [i ? ' · ' : '', typeof factLink === 'function' ? factLink(r, k, x) : x.text]) : '—'),
           from[k] && from[k] !== 'own' ? h('div', { class: 'faint small' }, rt('from_' + from[k])) : null,
           k !== 'rx' && (score === 2 || score === 3) ? factBox(k) : null,
@@ -745,7 +754,7 @@ function reconcileCard(r) {
     [rt('rcEnd'), tt.completion ? fdate(tt.completion) : null, c && c.end ? fdate(c.end) : null, !tt.completion || !c || !c.end || tt.completion === c.end, 'Prozorro'],
     [rt('rcDone'), pctOf(tt.pct) != null ? pctOf(tt.pct) + '%' : null, acts != null ? rt('rcActs', { pct: acts }) : null, pctOf(tt.pct) == null || acts == null || Math.abs(pctOf(tt.pct) - acts) <= 15, rt('rcTreasury')],
     [rt('rcPaid'), r.paid != null ? money(r.paid) : null, row && row.totals ? money(row.totals.paid_total || row.totals.paid || 0) : null, true, rt('rcTreasuryMrd')],
-    [rt('subvention'), +tt.subv_year > 0 ? money(+tt.subv_year) : null, now != null ? money(now * 1000) : null, !(+tt.subv_year > 0) || now == null || near(+tt.subv_year, now * 1000, 0.01), rt('rcCmu')],
+    [rt('subvention'), +tt.subv_year > 0 ? money(+tt.subv_year) : null, now == null ? null : subvShared(sv) ? rt('subvSharedNote', { sum: fmtK(now) }) : money(now * 1000), !(+tt.subv_year > 0) || now == null || subvShared(sv) || near(+tt.subv_year, now * 1000, 0.01), rt('rcCmu')],
     [rt('rcFunding'), tt.funding || null, ad ? t('fa.st.' + ad.status) : null, !tableFund || !ad || tableFund === ad.status, rt('rcCalc')],
   ];
   const diff = rows.filter((x) => x[1] != null && x[2] != null && !x[3]).length;

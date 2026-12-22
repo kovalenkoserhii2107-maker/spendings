@@ -898,14 +898,16 @@ details.menu[open] > summary { box-shadow: 0 0 0 2px var(--ink, #111) inset; }
 .table-tools.filters .grow { flex: 1 1 260px; min-width: 200px; }
 .chips-row { padding: 0 16px 12px; overflow-x: auto; }
 .chips-row .pills { flex-wrap: nowrap; }
-.filter-fields { display: contents; }
-.filter-toggle { display: none; }
+.filter-toggle { display: inline-flex; flex: none; }
+.filter-fields { display: none; flex: 1 1 100%; gap: 10px 12px; flex-wrap: wrap; align-items: flex-end; padding-top: 4px; }
+.filter-fields.open { display: flex; }
+.filter-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; max-width: 260px; min-width: 0; }
+.filter-field > span { font-size: 12.5px; font-weight: 700; color: var(--muted); padding-left: 4px; }
+.filter-reset { padding: 12px 4px; font-size: 13.5px; font-weight: 700; }
 @media (max-width: 760px) {
   .table-tools.filters .grow { flex: 1 1 0; min-width: 0; }
-  .filter-toggle { display: inline-flex; flex: none; }
-  .filter-fields { display: none; flex: 1 1 100%; flex-direction: column; gap: 8px; }
-  .filter-fields.open { display: flex; }
-  .filter-fields > * { width: 100%; }
+  .filter-fields { flex-direction: column; align-items: stretch; gap: 8px; }
+  .filter-field { width: 100%; max-width: none; flex: none; }
   .head-actions { justify-content: flex-start; }
   .menu-pop { left: 0; right: auto; }
 }
@@ -981,16 +983,15 @@ select.select { -webkit-appearance: none; appearance: none; padding-right: 40px;
   background-repeat: no-repeat; background-position: right 14px center; background-size: 14px 14px; cursor: pointer; }
 select.select:focus { background-color: #fff; }
 /* The list's filter row: search grows, the fields keep sensible widths */
-@media (min-width: 761px) {
-  .table-tools.filters .filter-fields .select { flex: 0 1 200px; min-width: 150px; max-width: 240px; }
-}
+.filter-field .select { width: 100%; min-width: 0; max-width: 100%; }
 /* The sub-projects table: aligned to the top, steady column widths */
 .reg-table th, .reg-table td { vertical-align: top; }
 .reg-table th { font-size: 11.5px; letter-spacing: .04em; white-space: nowrap; }
 .reg-table td { padding-top: 14px; padding-bottom: 14px; }
 /* The name gets the room: a sub-project's name reads whole, in a few lines. */
-.reg-table col.rc-c { width: 120px; } .reg-table col.rc-s { width: 38%; } .reg-table col.rc-st { width: 140px; }
-.reg-table col.rc-k { width: 15%; } .reg-table col.rc-g { width: 86px; } .reg-table col.rc-r { width: 130px; } .reg-table col.rc-w { width: 13%; }
+.reg-table col.rc-c { width: 120px; } .reg-table col.rc-st { width: 172px; }
+.reg-table col.rc-k { width: 15%; } .reg-table col.rc-g { width: 104px; } .reg-table col.rc-r { width: 184px; } .reg-table col.rc-w { width: 13%; }
+@media (min-width: 761px) { .reg-table { min-width: 1000px; } }
 .reg-table td .row { align-items: flex-start; }
 .reg-table .stage { margin-bottom: 4px; }
 .reg-table .alert-lines { display: flex; flex-direction: column; gap: 2px; width: 100%; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -1224,3 +1225,6 @@ tr.faint-row td { color: var(--muted); }
 .addp-sub, .addp-main { overflow-wrap: anywhere; }
 @media (max-width: 760px) { .addp-row { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .cell-sub { overflow-wrap: anywhere; } }
+/* On a phone the stage is a label, not a bar across the row */
+@media (max-width: 760px) { table.stack-mobile.reg-table .stage { justify-self: start; } }
+@media (max-width: 760px) { .card-head .sev { white-space: normal; } }
