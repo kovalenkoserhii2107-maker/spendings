@@ -2,7 +2,6 @@
 // State Audit conclusion, AMCU complaint and programme rule opens one, with the full text, the
 // calculation, the documents and a link to the source — without leaving the sub-project.
 //   openContractorDrawer(code, r)   the company: ЄДР, owners, sanctions, AMCU, turnover, load, its contracts, its UNDP sub-projects
-//   openRiskDrawer(r, k)            one criterion: the rule, the system's reckoning, the fact, the sign-off, the history
 //   openSasuDrawer(r, tid)          State Audit monitorings of a procedure, in full
 //   openAmcuAndBidsDrawer(r, tid)   AMCU complaints, the bids, an abnormally low price, peers, the plan, collusion
 //   openAmendmentsDrawer(r, cid)    every change of a contract: rationale, price and terms step by step, the Treasury's record
@@ -45,7 +44,7 @@ function openContractorDrawer(code, r, name) {
     }).filter(Boolean);
     return [card,
       h('div', { class: 'card pad section' }, h('h3', { class: 'card-sub' }, rt('drUndpSps', { n: sps.length })),
-        sps.length ? h('div', { class: 'ev-feed' }, sps.map(({ x, c }) => h('a', { class: 'ev-row' + (r && x.code === r.code ? ' new' : ''), href: '#/sp/' + encodeURIComponent(x.code) + '/contracts', onclick: closeSheet },
+        sps.length ? h('div', { class: 'ev-feed' }, sps.map(({ x, c }) => h('a', { class: 'ev-row' + (r && x.code === r.code ? ' new' : ''), href: '#/sp/' + encodeURIComponent(x.code) + '/procurement', onclick: closeSheet },
           h('span', { class: 'num' }, x.code), h('span', null, ((x.t || {}).name_uk || (x.t || {}).name_en || '').slice(0, 90),
             h('div', { class: 'cell-sub' }, join([rt('role_' + c.role), c.c.number && '№ ' + c.c.number, c.c.value && money(c.c.value.amount), label('pzc.', c.c.status)]))))))
           : h('p', { class: 'muted small' }, rt('drNoSps'))),
@@ -58,42 +57,14 @@ function contractorLink(name, code, r) {
   return h('button', { class: 'linklike', type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openContractorDrawer(code, r, name); } }, party(name, code));
 }
 
-// ---- 2. One risk criterion -------------------------------------------------------------------------
-function openRiskDrawer(r, k) {
-  const sc = scoresOf(r), items = (allRisk(r) || {})[k] || [];
-  const score = sc.scores[k], so = (r.signoff || {})[k], note = (r.scoreNotes || {})[k];
-  const log = (r.scoreLog || []).filter((x) => x.k === k).slice().reverse();
-  drawer(rt(k), basisLine(r), () => [
-    h('div', { class: 'card pad' },
-      h('div', { class: 'row' }, h('span', { class: 'score-pick s' + (score || 0) }, score != null ? String(score) : '–'),
-        h('span', { class: 'small muted' }, rt('from_' + (sc.from[k] || 'none'))),
-        sc.conflict[k] ? h('span', { class: 'small bad' }, rt('conflictLine', { sug: sc.conflict[k], score })) : null),
-      h('h3', { class: 'card-sub', style: 'margin-top:12px' }, rt('ruleLabel')), h('p', { class: 'small' }, rt('rule_' + k)),
-      h('h3', { class: 'card-sub' }, rt('drReckoning')),
-      items.length ? h('div', { class: 'checklist one' }, items.map((x) => h('div', { class: 'chk ' + (x.level === 'high' ? 'bad' : x.level === 'medium' ? 'warn' : 'na') },
-        h('span', { class: 'chk-ico' }, x.level === 'high' ? '3' : x.level === 'medium' ? '2' : '·'), h('div', null, factLink(r, k, x)))))
-        : h('p', { class: 'muted small' }, sc.suggested[k] === 1 ? rt('drNothingFound') : rt('from_none')),
-      h('p', { class: 'faint small' }, rt('drSuggest', { n: sc.suggested[k] != null ? sc.suggested[k] : '—' }))),
-    h('div', { class: 'card pad section' }, h('h3', { class: 'card-sub' }, rt('factLabel2')),
-      note && note.text ? h('p', { class: 'small' }, note.text, h('div', { class: 'faint' }, rt('factBy', { who: note.by || '—', date: fdate(String(note.at || '').slice(0, 10)) }))) : h('p', { class: 'muted small' }, rt('drNoFact')),
-      h('p', { class: 'faint small' }, rt('drFactWhere'))),
-    so ? h('div', { class: 'card pad section' }, h('h3', { class: 'card-sub' }, rt('drSignoff')),
-      h('p', { class: 'small' }, rt('signoffWait', { who: so.by || '—', date: fdate(String(so.at || '').slice(0, 10)) }), so.why ? h('div', null, '«' + so.why + '»') : null,
-        so.ok ? h('div', { class: 'ok-text' }, rt('signoffOk', { who: so.ok, date: fdate(String(so.okAt || '').slice(0, 10)) })) : null)) : null,
-    h('div', { class: 'card pad section' }, h('h3', { class: 'card-sub' }, rt('drHistory', { n: log.length })),
-      log.length ? h('div', { class: 'timeline' }, log.map((x) => h('div', { class: 'ev' }, h('span', { class: 'd num' }, fdate(String(x.at).slice(0, 10))),
-        h('span', null, rt('drChanged', { from: x.from == null ? '–' : x.from, to: x.to == null ? '–' : x.to, who: x.by || '—' }), x.why ? h('div', { class: 'cell-sub' }, x.why) : null), h('span'))))
-        : h('p', { class: 'muted small' }, rt('drNoHistory'))),
-    typeof entriesFor === 'function' ? entriesFor(r, 'risk:' + k) : null,
-  ]);
-}
+// ---- 2. A fact of a risk criterion ------------------------------------------------------------------
 // A fact under a criterion, opening what it rests on.
 function factLink(r, k, x) {
   const pw = primaryWorks(r) || {}, c = pw.contract, tid = pw.tender && pw.tender.tid;
   const sup = c ? (c.suppliers || [])[0] || {} : {};
   const open = { r1: c && (() => openAmendmentsDrawer(r, c.id)), r2: tid && (() => openAmcuAndBidsDrawer(r, tid)), r4: c && (() => openMoneyDrawer(r, c.id)),
     r5: sup.code && (() => openContractorDrawer(sup.code, r, sup.name)), r6: sup.code && (() => openContractorDrawer(sup.code, r, sup.name)),
-    r7: tid && (() => openSasuDrawer(r, tid)), r8: tid && (() => openAmcuAndBidsDrawer(r, tid)), rx: () => openRiskDrawer(r, k), r3: () => { closeSheet(); location.hash = '#/sp/' + encodeURIComponent(r.code) + '/finance'; } }[k];
+    r7: tid && (() => openSasuDrawer(r, tid)), r8: tid && (() => openAmcuAndBidsDrawer(r, tid)), r3: () => openSubvDrawer(r) }[k];
   return open ? h('button', { class: 'linklike', type: 'button', onclick: open }, x.text) : x.text;
 }
 

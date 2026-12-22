@@ -206,40 +206,4 @@ function mrdHints(r) {
   if (f.noPcr) add('rx', 'medium', rt('h_mrdNoPcr'));
   return out;
 }
-function mrdCard(r) {
-  const f = mrdFacts(r), m = r.mrd;
-  const file = h('input', { type: 'file', accept: '.xlsx', hidden: true, onchange: () => file.files[0] && importMrd(file.files[0]) });
-  const upload = h('button', { class: 'btn btn-sm', onclick: () => file.click() }, icon('cloud'), rt('mrdUpload'));
-  if (!f) return h('div', { class: 'card pad section' }, h('div', { class: 'card-head' }, h('h2', { class: 'card-title' }, rt('mrdTitle')), h('div', { class: 'row' }, upload, file)), h('p', { class: 'muted small' }, (() => {
-    // Uploaded, but this sub-project has no rows there: say so, not "not uploaded".
-    const last = mrdLastUpload();
-    return last ? rt('mrdNoRows', { code: r.code, date: fdate(String(last.at).slice(0, 10)), file: last.file || '' }) : rt('mrdNone');
-  })()));
-  const kindL = (k) => rt('mrdK_' + k);
-  const pays = mrdPayments(m).slice().sort((a, b) => String(b.received || b.paid || '').localeCompare(String(a.received || a.paid || '')));
-  return h('div', { class: 'card pad section' },
-    // Loading a new register is in the list's "Data" menu; here only when there is none yet.
-    h('div', { class: 'card-head' }, h('h2', { class: 'card-title' }, rt('mrdTitle')), h('span', { class: 'muted small' }, join([rt('mrdAsOf', { date: fdate(f.asOf), file: f.file || '' }), m.by ? rt('mrdBy', { who: m.by }) : null]))),
-    kv([
-      [rt('mrdPaid'), join([rt('mrdEib', { sum: money(f.paidEib) }), rt('mrdLocal', { sum: money(f.paidLocal) }), f.paidPct != null ? rt('mrdPct', { pct: f.paidPct }) : null])],
-      [rt('mrdLast'), f.last ? fdate(f.last) : null],
-      [rt('mrdWaitingL'), f.waiting.length ? h('span', { class: f.waiting.some((x) => x.days > 15) ? 'bad' : '' }, rt('mrdWaitingV', { n: f.waiting.length, days: Math.max(...f.waiting.map((x) => x.days)) })) : rt('mrdNoWaiting')],
-      [rt('mrdSpeed'), f.year.length ? rt('mrdSpeedV', { med: median(f.year.map(f.lag)), n: f.year.length, slow: f.slow.length }) : null],
-      [rt('mrdTerm'), f.term ? h('span', { class: f.afterTerm.length ? 'bad' : '' }, join([fdate(f.term), f.afterTerm.length ? rt('mrdAfterTerm', { n: f.afterTerm.length }) : null])) : null],
-    ]),
-    h('h3', { class: 'card-sub', style: 'margin-top:14px' }, rt('mrdPayments', { n: pays.length })),
-    h('div', { class: 'scroll' }, h('table', { class: 'stack-mobile' },
-      h('thead', null, h('tr', null, [rt('mrdReceived'), rt('mrdPaidOn'), rt('mrdDays'), rt('mrdWhat'), rt('mrdEibCol'), rt('mrdLocalCol'), rt('mrdNote')].map((x) => h('th', null, x)))),
-      h('tbody', null, pays.slice(0, MRDF.all === r.code ? pays.length : 60).map((x) => {
-        const d = f.lag(x), wait = !x.paid && x.received ? dayDiff(x.received, f.asOf) : null;
-        return h('tr', { class: !x.paid ? 'row-warn' : '' },
-          td(rt('mrdReceived'), { class: 'num' }, fdate(x.received)), td(rt('mrdPaidOn'), { class: 'num' }, x.paid ? fdate(x.paid) : h('span', { class: 'warn-text' }, rt('mrdWait', { n: wait != null ? wait : '?' }))),
-          td(rt('mrdDays'), { class: 'num' + (d > 30 ? ' bad' : '') }, d != null ? String(d) : '—'), td(rt('mrdWhat'), null, kindL(x.kind)),
-          td(rt('mrdEibCol'), { class: 'num' }, money(x.eib)), td(rt('mrdLocalCol'), { class: 'num' }, x.local ? money(x.local) : '—'),
-          td(rt('mrdNote'), { class: 'w-text small' }, join([x.note, x.comment && x.comment !== 'опрацьовано' ? x.comment : null])));
-      })))),
-    pays.length > 60 && MRDF.all !== r.code ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn btn-sm', onclick: () => { MRDF.all = r.code; softRender(); } }, rt('showAll', { n: pays.length }))) : null,
-    h('p', { class: 'muted small' }, rt('mrdHint')));
-}
-const MRDF = { all: '' };
 const median = (a) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };

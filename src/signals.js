@@ -44,7 +44,7 @@ function spSignalItems(r, since) {
     for (const e of entriesOf(r).filter((x) => x.kind === 'CHANGE')) {
       const day = e.day || (e.at instanceof Date ? e.at.toISOString().slice(0, 10) : String(e.at || '').slice(0, 10));
       const risky = /ДАСУ|АМКУ|SASU|AMCU|скарг|complaint/i.test(e.text || '');
-      add({ src: 'pz', type: 'pz_change', imp: risky, at: day, title: e.text, text: '', href: tab(String(e.target || '').startsWith('contract:') ? 'contracts' : 'procurement') });
+      add({ src: 'pz', type: 'pz_change', imp: risky, at: day, title: e.text, text: '', href: tab('procurement') });
     }
   }
   // EIB payments of Mindev's register, one line a day: the parts of one payment come as several rows.

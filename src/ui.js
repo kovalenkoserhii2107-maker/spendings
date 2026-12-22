@@ -25,14 +25,14 @@ const navItems = () => (typeof hasRegistry === 'function' && hasRegistry()
 // ---- back ----------------------------------------------------------------------------------------
 //
 // Where one came from: the screens visited since the last section of the menu, one entry per level
-// (a sub-project's tabs are one level, its procurement another, a contract another). "Back" leads to
+// (a sub-project's tabs are one level, a contract another). "Back" leads to
 // the level before; opened straight from a link, to the screen above it.
 const NAV = [];
 const TOP_LEVELS = ['', 'today', 'portfolio', 'search', 'settings'];
 const navClean = (hash) => (hash || '#/').split('#').slice(0, 2).join('#') || '#/';
 function navLevel(hash) {
   const p = navClean(hash).replace(/^#\/?/, '').split('/');
-  if (p[0] === 'sp' && p[1]) return p[2] === 'procurement' && p[3] ? 'sp/' + p[1] + '/procurement/' + p[3] : 'sp/' + p[1];
+  if (p[0] === 'sp' && p[1]) return 'sp/' + p[1];
   if (p[0] === 'tracked' && p[1]) return 'tracked/' + p[1];
   return p[0] || '';
 }
@@ -46,8 +46,8 @@ function navNote(hash) {
 function navLabel(hash) {
   const p = navClean(hash).replace(/^#\/?/, '').split('/').map((x) => decodeURIComponent(x));
   if (p[0] === 'sp' && p[1]) {
-    if (p[2] === 'procurement' && p[3]) return p[1] + ' · ' + (typeof rt === 'function' ? rt('tab_procurement') : '');
-    return p[2] && p[2] !== 'overview' && typeof rt === 'function' ? p[1] + ' · ' + rt('tab_' + p[2]) : p[1];
+    const tab = spTabOf(p[2]);
+    return tab !== 'overview' ? p[1] + ' · ' + rt('tab_' + tab) : p[1];
   }
   if (p[0] === 'tracked') return t('dos.crumb');
   const top = { '': 'nav.sps', today: 'nav.today', portfolio: 'nav.portfolio', search: 'nav.search', settings: 'nav.settings' }[p[0]];

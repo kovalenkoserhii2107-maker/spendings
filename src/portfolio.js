@@ -30,6 +30,8 @@ function serverRules(tid) {
   if (!rows.length) return null;
   return { bad: [...new Set(rows.flatMap((x) => x.rules.bad || []))], strict: rows.some((x) => x.rules.strict) };
 }
+// One rule in words; what only the server found comes without its days, so it is named plainly.
+const ruleText = (f) => (f.server && f.days == null && ['period', 'standstill'].includes(f.key) ? t('rl.k.' + f.key) : rt('pfR_' + f.key, f));
 // One procedure of the Tenders sheet: its year, whether it is finished, and its verdict.
 function tenderVerdict(r, x) {
   const k = tKind(x.kind);
@@ -173,7 +175,7 @@ function portfolioBody(d) {
   const t21 = KPI_TARGET.k21, v21 = pct(k.k21.n, k.k21.of), v22 = pct(k.k22.n, k.k22.of);
   const n = (key) => kpiTarget(key, y);
   const spLink = (r) => h('a', { href: '#/sp/' + encodeURIComponent(r.code) }, r.code);
-  const reasons = (v) => v.found.filter((f) => f.st === 'bad').map((f) => rt('pfR_' + f.key, f)).join('; ');
+  const reasons = (v) => v.found.filter((f) => f.st === 'bad').map((f) => ruleText(f)).join('; ');
   return [
     h('div', { class: 'kpi-grid section' },
       tile('k26', v26, '%', rt('pfSub26', { n: k.k26.n, of: k.k26.of, na: k.k26.na }), t26, v26 == null ? null : v26 >= t26),
@@ -236,7 +238,7 @@ async function exportPortfolio(d) {
       return [{ v: v.r.code, s: cell }, { v: v.x.kind || '', s: cell }, { v: v.x.name || '', s: cell }, v.x.pz ? { v: v.x.pz, f: `HYPERLINK("${pzUrl(v.x.pz)}","${v.x.pz}")`, s: { border: true, color: '0563C1' } } : { v: null, s: cell },
         { v: v.x.status || '', s: cell }, D(v.issued), D(v.opening), { v: per ? per.days : null, s: num }, D(v.x.award), D(v.x.contract_date), { v: ss ? ss.days : null, s: num },
         { v: rt('pfV_' + v.verdict) + (v.done ? '' : ' · ' + rt('pfXOpen')), s: Object.assign({}, cell, v.verdict === 'bad' ? { fill: 'FCE4D6' } : v.verdict === 'ok' ? { fill: 'E2EFDA' } : {}) },
-        { v: v.found.filter((f) => f.st !== 'ok').map((f) => rt('pfR_' + f.key, f) + (f.st === 'check' ? ' (' + rt('pfToCheck') + ')' : '')).join('; '), s: cell }];
+        { v: v.found.filter((f) => f.st !== 'ok').map((f) => ruleText(f) + (f.st === 'check' ? ' (' + rt('pfToCheck') + ')' : '')).join('; '), s: cell }];
     }));
   const s3 = [[rt('colCode'), rt('pfXName'), rt('colExpert'), 'Programme', 'Batch', rt('pfXVisitsY'), rt('pfXVisitsAll'), rt('pfXCost'), rt('pfXTs'), rt('pfXCsc'), rt('pfXRating')].map((v) => ({ v, s: head }))]
     .concat(d.rows.slice().sort((a, b) => a.code.localeCompare(b.code)).map((r) => {

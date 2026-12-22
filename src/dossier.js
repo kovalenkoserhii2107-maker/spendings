@@ -41,7 +41,7 @@ const isTracked = (id) => state.mine.tracked.has(id);
 const isSharedWithMe = (id) => !isTracked(id) && state.mine.shared.has(id);
 const trackedRow = (id) => (state.trackedIndex.items || []).find((r) => r.key === id) || null;
 // Where a contract's page leads back to: its sub-project's contracts, else the list of sub-projects.
-const backTo = (tid) => { const sp = tid && typeof spOfTid === 'function' ? spOfTid(tid) : null; return sp ? '#/sp/' + encodeURIComponent(sp.code) + '/contracts' : '#/'; };
+const backTo = (tid) => { const sp = tid && typeof spOfTid === 'function' ? spOfTid(tid) : null; return sp ? '#/sp/' + encodeURIComponent(sp.code) + '/procurement' : '#/'; };
 function getTrackedSeen() { try { return localStorage.getItem('trackedSeen') || ''; } catch (e) { return ''; } }
 const loadTracked = (id) => cached(`tracked:${id}:${ver()}`, () => getJSON(`data/tracked/${id}.json`, ver()));
 
@@ -333,7 +333,7 @@ function trackedDossier(id) {
         h('div', null,
           (() => { const sp = typeof spOfTid === 'function' ? spOfTid(s.tid) : null;
             return backRow(backTo(s.tid), h('nav', { class: 'crumbs', 'aria-label': t('nav.tracked') },
-              sp ? [h('a', { href: '#/' }, t('nav.sps')), h('span', { 'aria-hidden': 'true' }, '/'), h('a', { href: '#/sp/' + encodeURIComponent(sp.code) + '/contracts' }, sp.code)]
+              sp ? [h('a', { href: '#/' }, t('nav.sps')), h('span', { 'aria-hidden': 'true' }, '/'), h('a', { href: '#/sp/' + encodeURIComponent(sp.code) + '/procurement' }, sp.code)]
                 : h('a', { href: '#/' }, t('nav.sps')),
               h('span', { 'aria-hidden': 'true' }, '/'), h('span', null, t('dos.crumb')))); })(),
           h('h1', { class: 'org-title' }, t('dos.heading', { n: c.number || '—', date: fdate(c.signed) })),

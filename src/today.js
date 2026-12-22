@@ -25,6 +25,8 @@ function spShort(r) {
 }
 const contractLine = (c) => join([c.number && '№ ' + String(c.number).trim(), c.value && mln(c.value.amount), ((c.suppliers || [])[0] || {}).name && orgShort(c.suppliers[0].name)], ', ');
 
+// The end of this very works contract by Mindev's register.
+const mrdTermOf = (r, c) => (((r.mrd || {}).contracts || []).find((x) => x.role === 'works' && x.date === c.signed && x.term) || {}).term || null;
 function tdMatters(r) {
   const out = [], base = '#/sp/' + encodeURIComponent(r.code);
   const add = (g, p, id, title, todo, more, href) => out.push({ r, g, p, id: r.code + '|' + id, title, todo, more: (more || []).filter(Boolean), href: href || base });
@@ -38,10 +40,10 @@ function tdMatters(r) {
 
   // The works' term: passed, or passing within a month with the works not done. Where Mindev's register
   // has a later term for this very contract, the two are to be reconciled, not the works called late.
-  const mrd = mrdFacts(r), mc = c && mrd ? ((r.mrd || {}).contracts || []).find((x) => x.role === 'works' && x.date === c.signed && x.term) : null;
-  if (mc && st.end && mc.term > st.end && st.end <= addDays(today(), TD_SOON) && (st.pct == null || st.pct < 100)) {
-    add('check', 5.5, 'terms|' + st.end + '|' + mc.term, rt('tdTerms', { a: fdate(st.end), b: fdate(mc.term) }), rt('tdTermsDo'),
-      [rt('tdTermsPz', { date: fdate(st.end) }), rt('tdTermsMrd', { date: fdate(mc.term), at: fdate(mrd.asOf) }), lastAdd, done, contract]);
+  const mrd = mrdFacts(r), mterm = c && mrd ? mrdTermOf(r, c) : null;
+  if (mterm && st.end && mterm > st.end && st.end <= addDays(today(), TD_SOON) && (st.pct == null || st.pct < 100)) {
+    add('check', 5.5, 'terms|' + st.end + '|' + mterm, rt('tdTerms', { a: fdate(st.end), b: fdate(mterm) }), rt('tdTermsDo'),
+      [rt('tdTermsPz', { date: fdate(st.end) }), rt('tdTermsMrd', { date: fdate(mterm), at: fdate(mrd.asOf) }), lastAdd, done, contract]);
   } else if (st.late) add('now', 1, 'late|' + st.end, rt(st.pct != null ? 'tdLate' : 'tdLate0', { n: st.late, d: dayWord(st.late), pct: st.pct }), rt('tdLateDo'), [rt('tdEnd', { date: fdate(st.end) }), lastAdd, contract]);
   else if (st.end && st.end <= addDays(today(), TD_SOON) && (st.pct == null || st.pct < 100) && ['contract', 'works', 'suspended'].includes(st.stage)) {
     const n = dayDiff(today(), st.end);
@@ -52,7 +54,8 @@ function tdMatters(r) {
     const no = '№ ' + (x.number || '—').trim();
     // Acts the payments name and the portal does not have: the money was paid by acts, they are unpublished.
     const hid = (x.signals || []).filter((s) => s.type === 'doc_unpublished' && (s.params || {}).kind === 'act').map((s) => s.params);
-    const hidL = hid.length ? rt('tdActsNamed', { list: hid.map((v) => '№ ' + v.number + ' (' + fdate(v.date) + ')').join(', ') }) : null;
+    const byDay = hid.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const hidL = hid.length ? rt('tdActsNamed', { list: byDay.map((v) => '№ ' + v.number + ' (' + fdate(v.date) + ')').join(', ') }) : null;
     for (const s of x.signals || []) {
       const v = s.params || {};
       if (s.type === 'advance_not_closed') add('now', 2, 'adv|' + x.key + '|' + (v.deadline || ''), rt('tdAdv', { sum: mln(v.unclosed || v.amount), date: fdate(v.deadline) }), rt('tdAdvDo'), [rt('tdAdvPaid', { date: fdate(v.date), no }), hidL, st.stage === 'suspended' ? rt('tdSuspended') : null, done], '#/tracked/' + x.key);
@@ -208,8 +211,6 @@ const todayCount = () => tdRows().todo.length;
 // ---- the page -------------------------------------------------------------------------------------
 
 function tdLine(x) {
-  const act = async (patch, text) => { if (await tdSet(x.items, patch)) toast(text, { long: true, action: { label: rt('tdUndo'), run: () => tdSet(x.items, null) } }); };
-  const at = () => ({ by: myExpert(), at: new Date().toISOString() });
   const codes = (rs) => rs.flatMap((r, i) => [i ? ', ' : null, h('a', { href: '#/sp/' + encodeURIComponent(r.code) }, r.code)]);
   const d = h('details', { class: 'td-item', open: TDF.open.has(x.key) || null, ontoggle: () => { if (d.open) TDF.open.add(x.key); else TDF.open.delete(x.key); } },
     h('summary', null,
@@ -221,10 +222,10 @@ function tdLine(x) {
       (x.more || []).length ? h('ul', null, x.more.map((y) => h('li', null, y))) : null,
       (x.also || []).length ? [h('p', { class: 'td-also' }, rt('tdAlso')), h('ul', null, x.also.map((y) => h('li', null, h('b', null, y.title), '. ', y.more.length ? y.more.join('. ') : null)))] : null,
       h('div', { class: 'td-act' },
-        x.items.length ? h('button', { class: 'btn btn-sm btn-dark', type: 'button', onclick: () => act(Object.assign({ st: 'done' }, at()), rt('tdDoneToast')) }, icon('check'), rt('tdReviewed')) : null,
+        x.items.length ? h('button', { class: 'btn btn-sm btn-dark', type: 'button', onclick: () => tdReview(x.items, { st: 'done' }) }, icon('check'), rt('tdReviewed')) : null,
         x.r ? h('a', { class: 'btn btn-sm', href: x.task ? x.href : '#/sp/' + encodeURIComponent(x.r.code) }, rt(x.task ? 'tdOpenTask' : 'tdOpenSp')) : null,
         x.href && /^#\/tracked/.test(x.href) ? h('a', { class: 'btn btn-sm', href: x.href }, rt('tdOpenC')) : null,
-        x.items.length ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const until = addDays(today(), 7); act(Object.assign({ st: 'later', until }, at()), rt('tdLaterToast', { date: fdate(until) })); } }, rt('tdLater')) : null)));
+        x.items.length ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => tdReview(x.items, { st: 'later', until: addDays(today(), 7) }) }, rt('tdLater')) : null)));
   return d;
 }
 function tdTodo(todo, showHistory) {

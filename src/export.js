@@ -238,14 +238,12 @@ function redFlagText(r) {
   lines.push(rt('rfBy', { who: myExpert(), date: fdate(today()) }));
   return lines.join('\n');
 }
-// The header's "Copy for Excel ▾".
-function copyMenuFor(r) {
-  return actionMenu(rt('cpMenu'), [
-    [rt('cpSpRow'), () => copyText(spTsv([r]), rt('cpSpRowWhat')), 'copy', rt('cpSpRowHint')],
-    [rt('cpTnRows'), async () => copyText(await tenderTsv([r]), rt('cpTnRowsWhat')), 'copy', rt('cpTnRowsHint')],
-    [rt('cpRedFlag'), () => copyText(redFlagText(r), rt('cpRedFlagWhat')), 'copy', rt('cpRedFlagHint')],
-  ], 'copy');
-}
+// The copying lines of the card's menu.
+const copyItemsFor = (r) => [
+  [rt('cdCopySp'), () => copyText(spTsv([r]), rt('cpSpRowWhat')), 'copy'],
+  [rt('cdCopyTn'), async () => copyText(await tenderTsv([r]), rt('cpTnRowsWhat')), 'copy'],
+  [rt('cdCopyRf'), () => copyText(redFlagText(r), rt('cpRedFlagWhat')), 'copy'],
+];
 
 // ---- a new workbook ---------------------------------------------------------------------------------
 async function buildWorkbook(rows, onStep) {

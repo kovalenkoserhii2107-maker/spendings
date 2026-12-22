@@ -18,9 +18,13 @@ function entriesOf(r) {
     for (const x of w.log || []) if (!have.has('w_' + x.id)) list.push({ id: 'w_' + x.id, kind: activityOf(x.kind) || 'COMMENT', text: x.text || '', day: x.date, who: x.who || '', done: x.done !== false, legacy: true });
     for (const x of w.tasks || []) if (!have.has('t_' + x.id)) list.push({ id: 't_' + x.id, kind: 'TASK', text: x.text || '', due: x.due || null, who: x.who || '', done: !!x.done, doneAt: x.doneAt || null, day: x.at || null, legacy: true });
   }
+  if (r.note && !list.some((x) => x.id === noteId(r))) list.push({ id: noteId(r), kind: 'COMMENT', text: r.note, who: '', done: true, legacy: true });
   const when = (x) => String(x.day || (x.at instanceof Date ? x.at.toISOString() : x.at) || x.due || '');
   return list.sort((a, b) => when(b).localeCompare(when(a)));
 }
+// The team's note of the old card, on its way into the journal (its day was never kept).
+const noteId = (r) => 'note_' + sgKey(String(r.note)).slice(1);
+const isNoteEntry = (x) => /^note_/.test(x.id || '');
 const openTasks = (r) => entriesOf(r).filter((x) => x.kind === 'TASK' && !x.done);
 // The next activity for the table's NEXT ACTIVITY columns (CA / Activity / Date): the nearest open task.
 function nextActivity(r) {
@@ -39,6 +43,23 @@ async function migrateWork(r) {
     await saveWork(r, (ww) => { ww.migrated = new Date().toISOString(); });
     MIGRATED.add(r.code);
   } catch (e) { console.error('migrate journal', r.code, e); } finally { MIGRATING.delete(r.code); }
+}
+
+async function migrateNote(r) {
+  // One too long for an entry stays where it is (the journal shows it all the same).
+  if (!r.note || String(r.note).length > 4000 || !cloud || MIGRATING.has(r.code + '|note')) return;
+  MIGRATING.add(r.code + '|note');
+  // The note leaves its old place only once the journal has it.
+  try { await cloud.setEntry(r.code, noteId(r), { kind: 'COMMENT', text: String(r.note), day: null, who: '', done: true, target: 'sp' }); await cloud.updateRegistry(r.code, { note: cloud.DEL() }); }
+  catch (e) { console.error('migrate note', r.code, e); } finally { MIGRATING.delete(r.code + '|note'); }
+}
+// The journal with the table's weekly marks, less those it already has (the export wrote them there:
+// the same expert, kind and week come back on the next import), the newest first.
+function journalOf(r) {
+  const own = entriesOf(r), seen = new Set(own.filter((x) => x.day).map((x) => logKey(x.day, x.who, x.kind)));
+  const table = ((r.t || {}).log || []).map((x) => ({ id: 'tbl_' + x.week + x.who, kind: WORK_KINDS.find((k) => String(x.what || '').toUpperCase().startsWith(k)) || 'COMMENT', text: x.what, day: tableWeekDate(x.week), who: x.who, done: x.done, legacy: true }))
+    .filter((x) => { const k = logKey(x.day, x.who, x.kind); if (seen.has(k)) return false; seen.add(k); return true; });
+  return own.concat(table).sort((a, b) => String(b.day || '').localeCompare(String(a.day || '')));
 }
 
 // What an entry can be about, for the form and the filter.
@@ -75,7 +96,7 @@ function entryForm(r, fixedTarget, onAdded) {
     REG.entries.set(key, [local].concat(REG.entries.get(key) || []));
     if (onAdded) onAdded();
     try { await cloud.addEntry(r.code, e); fill(msg, ''); }
-    catch (err) { fill(msg, h('span', { class: 'bad' }, err.message)); REG.entries.set(key, (REG.entries.get(key) || []).filter((x) => x.id !== local.id)); if (onAdded) onAdded(); }
+    catch (err) { toast(err.message, { bad: true }); REG.entries.set(key, (REG.entries.get(key) || []).filter((x) => x.id !== local.id)); if (onAdded) onAdded(); }
   };
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); add(); } });
   text.addEventListener('input', () => { text.style.height = 'auto'; text.style.height = Math.min(200, text.scrollHeight + 2) + 'px'; });
@@ -104,7 +125,7 @@ function entryRow(r, x, redraw) {
   } }) : null;
   return h('div', { class: 'w-item log' + (isTask ? ' task' : '') + (late ? ' late' : '') + (x.done && isTask ? ' done' : '') },
     tick || kindTag, h('div', null, tick ? kindTag : null, body),
-    h('span', { class: 'w-date num' }, isTask ? (x.due ? fdate(x.due) : rt('wNoDate')) : x.day ? fdate(x.day) : x.at ? fdate((x.at instanceof Date ? x.at.toISOString() : String(x.at)).slice(0, 10)) : '—'),
+    h('span', { class: 'w-date num' }, isTask ? (x.due ? fdate(x.due) : rt('wNoDate')) : isNoteEntry(x) ? rt('cdNoDate') : x.day ? fdate(x.day) : x.at ? fdate((x.at instanceof Date ? x.at.toISOString() : String(x.at)).slice(0, 10)) : '—'),
     h('span', { class: 'tl-act' },
       !x.legacy && !x.pending && x.kind !== 'CHANGE' ? h('button', { class: 'btn btn-icon btn-sm', 'aria-label': rt('tlEdit'), title: rt('tlEdit'), onclick: edit }, icon('edit')) : null,
       mine && !x.pending ? h('button', { class: 'btn btn-icon btn-sm', 'aria-label': rt('remove'), onclick: async () => {
@@ -128,62 +149,6 @@ function entriesFor(r, target) {
 function visitsNeeded(r) {
   const eur = toNum((r.t || {}).invest_eur);
   return eur != null && eur >= 3e6 ? 3 : 2;
-}
-
-// ---- the Work and comments tab ---------------------------------------------------------------------
-function workTab(r) {
-  if (TLF.code !== r.code) Object.assign(TLF, { code: r.code, kind: '', target: '' });
-  if (REG.entries && !(r.work || {}).migrated) migrateWork(r);
-  const tt = r.t || {};
-  const box = h('div');
-  const draw = () => {
-    // The table's weekly marks, less those the journal already has (the export wrote them there:
-    // the same expert, kind and week come back on the next import), the newest first.
-    const own = entriesOf(r), seen = new Set(own.filter((x) => x.day).map((x) => logKey(x.day, x.who, x.kind)));
-    const fromTable = (tt.log || []).map((x) => ({ id: 'tbl_' + x.week + x.who, kind: WORK_KINDS.find((k) => String(x.what || '').toUpperCase().startsWith(k)) || 'COMMENT',
-      text: x.what, day: tableWeekDate(x.week), who: x.who, done: x.done, legacy: true, table: true }))
-      .filter((x) => { const k = logKey(x.day, x.who, x.kind); if (seen.has(k)) return false; seen.add(k); return true; });
-    const all = own.concat(fromTable).sort((a, b) => String(b.day || '').localeCompare(String(a.day || '')));
-    const tasks = all.filter((x) => x.kind === 'TASK');
-    const open = tasks.filter((x) => !x.done).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
-    const overdue = open.filter((x) => x.due && x.due < today());
-    const visits = all.filter((x) => x.kind === 'VISIT');
-    const need = visitsNeeded(r);
-    const lastVisit = visits.map((x) => x.day).filter(Boolean).sort().pop();
-    const stream = all.filter((x) => x.kind !== 'TASK' || x.done);
-    const shown = stream.filter((x) => (!TLF.kind || x.kind === TLF.kind) && (!TLF.target || x.target === TLF.target));
-    const kinds = [...new Set(stream.map((x) => x.kind))];
-    const months = new Map();
-    for (const x of shown) { const k = String(x.day || '').slice(0, 7) || 'none'; if (!months.has(k)) months.set(k, []); months.get(k).push(x); }
-    const tile = (cls, label, value, sub) => h('div', { class: 'proc-sum ' + cls }, h('small', null, label), h('b', null, value), sub ? h('span', { class: 'faint small' }, sub) : null);
-    const next = open[0];
-    fill(box,
-      h('div', { class: 'card pad section' }, h('h2', { class: 'card-title' }, rt('wTitle')),
-        h('div', { class: 'proc-sums' },
-          tile(next ? (next.due && next.due < today() ? 'bad' : 'run') : 'na', rt('wNext'), next ? (next.due ? fdate(next.due) : rt('wNoDate')) : rt('noTasks'), next ? next.text : null),
-          tile(overdue.length ? 'bad' : 'ok', rt('wOverdue'), String(overdue.length), rt('wOpen', { n: open.length })),
-          tile(visits.length >= need ? 'ok' : 'warn', rt('wVisits'), rt('wVisitsOf', { n: visits.length, need }), lastVisit ? rt('wLastVisit', { date: fdate(lastVisit) }) : rt('noVisit')),
-          tile('na', rt('wLast'), stream[0] && stream[0].day ? fdate(stream[0].day) : '—', stream[0] ? join([stream[0].kind === 'COMMENT' ? rt('kComment') : kindLabel(stream[0].kind).split(' — ')[0], stream[0].who]) : null))),
-      statusCard(r),
-      h('div', { class: 'card pad section' }, h('h2', { class: 'card-title' }, rt('tlTitle')), h('p', { class: 'muted small' }, rt('tlLead')),
-        entryForm(r, null, draw),
-        open.length ? [h('div', { class: 'w-group' + (overdue.length ? ' bad' : '') }, rt('tasks'), h('span', { class: 'count-inline' }, open.length)), h('div', { class: 'w-list' }, open.map((x) => entryRow(r, x, draw)))] : null,
-        h('div', { class: 'chips-row', style: 'padding:12px 0 0' },
-          kinds.length > 1 ? pills([['', rt('all'), stream.length]].concat(kinds.map((k) => [k, k === 'COMMENT' ? rt('kComment') : k === 'TASK' ? rt('kTask') : k === 'CHANGE' ? rt('kChange') : kindLabel(k).split(' — ')[0], stream.filter((x) => x.kind === k).length])), TLF.kind, (v) => { TLF.kind = v; draw(); }) : null,
-          select([['', rt('tgAny')]].concat(journalTargets(r)), TLF.target, (e) => { TLF.target = e.target.value; draw(); }, rt('tgLabel'))),
-        shown.length ? [...months.entries()].map(([k, xs]) => [h('div', { class: 'w-group' }, k === 'none' ? rt('wNoDate') : monthName(k), h('span', { class: 'count-inline' }, xs.length)),
-          h('div', { class: 'w-list' }, xs.map((x) => entryRow(r, x, draw)))]) : h('p', { class: 'muted small' }, rt('noLog'))),
-      (() => {
-        const tids = spTids(r);
-        return tids.length ? h('div', { class: 'card pad section' }, h('h2', { class: 'card-title' }, rt('wMarks')), h('p', { class: 'muted small' }, rt('markHint')),
-          h('div', { class: 'w-list' }, tids.map((tid) => { const t0 = (((r.pz || {}).tenders) || []).find((x) => x.tid === tid);
-            return h('div', { class: 'w-item marks' }, h('div', { class: 'w-main' }, h('a', { class: 'num', href: pzUrl(tid), target: '_blank', rel: 'noopener noreferrer' }, tid),
-              t0 ? h('div', { class: 'cell-sub clamp1' }, join([label('pzs.', t0.status), t0.title])) : null), marksRow(r, tid)); }))) : null;
-      })(),
-      noteCard(r));
-  };
-  draw();
-  return [box];
 }
 
 // ---- what refreshing Prozorro found, into the journal ------------------------------------------------

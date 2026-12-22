@@ -603,6 +603,7 @@ function expertCard() {
   }, rt('expertLabel'));
   return h('div', { class: 'card pad' }, h('h2', { class: 'card-title' }, rt('expertTitle')), sel, h('p', { class: 'muted small' }, rt('expertHint')), note);
 }
+const KEY_RISKS = ['r2', 'r3', 'r4', 'r7'];
 // Settings: how the eight risks are rated (the team's rules of 20.11.2026) and the programme's rules.
 function methodCard() {
   return h('div', { class: 'card pad section' }, h('h2', { class: 'card-title' }, rt('methodTitle')),
@@ -803,14 +804,6 @@ const auxWorksOf = (r) => { primaryWorks(r); return (r._pw && r._pw.aux) || new 
 function primaryTids(r) {
   const pw = primaryWorks(r);
   return new Set(pw && pw.tender ? [pw.tender.tid] : []);
-}
-// Everything else of the sub-project: supervision, the consulting engineer, author's supervision,
-// design, the rest — and the earlier works procedures (failed, cancelled, their contract ended).
-// Shown, for information; never rated.
-function additionalProcurements(r) {
-  const main = primaryTids(r), aux = auxWorksOf(r);
-  return procItems(r).filter((it) => !(it.tid && main.has(it.tid)))
-    .map((it) => Object.assign({}, it, { previous: it.role === 'works' && !aux.has(it.tid), aux: it.role === 'works' && aux.has(it.tid) }));
 }
 // Mindev's payments of one contract: its own (the register keeps the contract above them), or, for
 // a register read before that was kept, those of its kind made while it was the sub-project's.
