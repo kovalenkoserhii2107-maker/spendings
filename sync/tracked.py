@@ -22,6 +22,7 @@ from datetime import date, timedelta
 import analysis
 import compliance
 import eib
+import legal
 import prozorro
 import sasu
 import undp
@@ -749,6 +750,9 @@ def _list_fields(s):
         "matrix": {"scores": {k: v for k, v in (mx.get("scores") or {}).items() if v is not None}, "why": mx.get("why") or {}} if mx else None,
         "programme": sv.get("programme") or {"urp3": "URP III", "urp": "URP", "uerp": "UERP"}.get(t.get("programme_undp")), "region": t.get("region"),
         "acts_pct": pg.get("acts_pct"), "paid_pct": pg.get("paid_pct"), "late_days": pg.get("overdue_days"),
+        "last_bid_day": t.get("last_bid_day") if s.get("kind") == "tender" else None,
+        # The AMCU's decisions on bid rigging by the contractor, those a court has not undone.
+        "amcu_days": sorted(a["date"] for a in (u.get("legal") or {}).get("amcu") or [] if a.get("date") and not legal.COURT_UNDONE.search(a.get("court") or "")),
         "opening": tl.get("opening") if s.get("kind") == "tender" else None, "auction": tl.get("auction") if s.get("kind") == "tender" else None,
         "alerts": alerts,
         "funding": {k: fd.get(k) for k in ("status", "need", "gap", "left", "year_subvention", "remaining", "eib_paid_year") if fd.get(k) is not None} or None,

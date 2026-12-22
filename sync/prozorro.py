@@ -164,6 +164,14 @@ def _day(value):
     return (value or "")[:10] or None
 
 
+def _last_day(x):
+    """The last day bids are taken: a period that ends at midnight ends with the day before."""
+    d = _day(x)
+    if d and re.search(r"T00:00(:00)?", str(x)):
+        return (date.fromisoformat(d) - timedelta(days=1)).isoformat()
+    return d
+
+
 def _tid_day(tid):
     m = re.match(r"^UA-(\d{4}-\d{2}-\d{2})-", tid or "")
     return m.group(1) if m else None
@@ -455,6 +463,7 @@ def compact_tender(t, contracts):
         # "date" moves with every status change; the procedure's own date is when it was created.
         "date": _day(t.get("dateCreated")) or _tid_day(t.get("tenderID")) or _day(t.get("date")),
         "deadline": _day(tender_period.get("endDate")),
+        "last_bid_day": _last_day(tender_period.get("endDate")),
         "tender_start": _day(tender_period.get("startDate")),
         "enquiry_end": _day((t.get("enquiryPeriod") or {}).get("endDate")),
         "auction": _day((t.get("auctionPeriod") or {}).get("startDate")

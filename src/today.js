@@ -33,10 +33,16 @@ function tdMatters(r) {
   const row = pw && (pw.trackedRow || rows.find((x) => x.tid === tid));
   const contract = c ? rt('tdContract', { c: contractLine(c) }) : null;
   const done = st.pct != null ? rt('tdDone', { pct: st.pct }) : null;
+  const lastAdd = c && c.last_change && c.changes ? rt('tdLastAdd', { n: c.changes, date: fdate(c.last_change) }) : null;
   const why = Object.values(((row || {}).matrix || {}).why || {}).flat().map(String);
 
-  // The works' term: passed, or passing within a month with the works not done.
-  if (st.late) add('now', 1, 'late|' + st.end, rt(st.pct != null ? 'tdLate' : 'tdLate0', { n: st.late, d: dayWord(st.late), pct: st.pct }), rt('tdLateDo'), [rt('tdEnd', { date: fdate(st.end) }), contract]);
+  // The works' term: passed, or passing within a month with the works not done. Where Mindev's register
+  // has a later term for this very contract, the two are to be reconciled, not the works called late.
+  const mrd = mrdFacts(r), mc = c && mrd ? ((r.mrd || {}).contracts || []).find((x) => x.role === 'works' && x.date === c.signed && x.term) : null;
+  if (mc && st.end && mc.term > st.end && st.end <= addDays(today(), TD_SOON) && (st.pct == null || st.pct < 100)) {
+    add('check', 5.5, 'terms|' + st.end + '|' + mc.term, rt('tdTerms', { a: fdate(st.end), b: fdate(mc.term) }), rt('tdTermsDo'),
+      [rt('tdTermsPz', { date: fdate(st.end) }), rt('tdTermsMrd', { date: fdate(mc.term), at: fdate(mrd.asOf) }), lastAdd, done, contract]);
+  } else if (st.late) add('now', 1, 'late|' + st.end, rt(st.pct != null ? 'tdLate' : 'tdLate0', { n: st.late, d: dayWord(st.late), pct: st.pct }), rt('tdLateDo'), [rt('tdEnd', { date: fdate(st.end) }), lastAdd, contract]);
   else if (st.end && st.end <= addDays(today(), TD_SOON) && (st.pct == null || st.pct < 100) && ['contract', 'works', 'suspended'].includes(st.stage)) {
     const n = dayDiff(today(), st.end);
     add('soon', 5, 'end|' + st.end, rt(st.pct != null ? 'tdEnds' : 'tdEnds0', { date: fdate(st.end), n, d: dayWord(n), pct: st.pct }), rt('tdEndsDo'), [contract]);
@@ -44,10 +50,15 @@ function tdMatters(r) {
   // Money without acts: an advance past its term; a works contract that ended with more paid than done.
   for (const x of rows.filter((y) => works.has(y.tid))) {
     const no = '№ ' + (x.number || '—').trim();
+    // Acts the payments name and the portal does not have: the money was paid by acts, they are unpublished.
+    const hid = (x.signals || []).filter((s) => s.type === 'doc_unpublished' && (s.params || {}).kind === 'act').map((s) => s.params);
+    const hidL = hid.length ? rt('tdActsNamed', { list: hid.map((v) => '№ ' + v.number + ' (' + fdate(v.date) + ')').join(', ') }) : null;
     for (const s of x.signals || []) {
       const v = s.params || {};
-      if (s.type === 'advance_not_closed') add('now', 2, 'adv|' + x.key + '|' + (v.deadline || ''), rt('tdAdv', { sum: mln(v.unclosed || v.amount), date: fdate(v.deadline) }), rt('tdAdvDo'), [rt('tdAdvPaid', { date: fdate(v.date), no }), st.stage === 'suspended' ? rt('tdSuspended') : null, done], '#/tracked/' + x.key);
-      else if (s.type === 'paid_over_acts' && ['terminated', 'complete'].includes(x.status)) add('now', 3, 'over|' + x.key, rt('tdOver', { paid: mln(v.paid), acts: mln(v.acts) }), rt('tdOverDo'), [rt('tdOverC', { no, date: fdate(x.signed) })], '#/tracked/' + x.key);
+      if (s.type === 'advance_not_closed') add('now', 2, 'adv|' + x.key + '|' + (v.deadline || ''), rt('tdAdv', { sum: mln(v.unclosed || v.amount), date: fdate(v.deadline) }), rt('tdAdvDo'), [rt('tdAdvPaid', { date: fdate(v.date), no }), hidL, st.stage === 'suspended' ? rt('tdSuspended') : null, done], '#/tracked/' + x.key);
+      else if (s.type === 'paid_over_acts' && hid.length) {
+        if (['terminated', 'complete'].includes(x.status)) add('check', 6.5, 'hid|' + x.key + '|' + hid.map((q) => q.number).join(), rt('tdHid', { sum: mln(v.paid - v.acts), no }), rt('tdHidDo'), [rt('tdHidPaid', { paid: mln(v.paid), acts: mln(v.acts) }), hidL], '#/tracked/' + x.key);
+      } else if (s.type === 'paid_over_acts' && ['terminated', 'complete'].includes(x.status)) add('now', 3, 'over|' + x.key, rt('tdOver', { paid: mln(v.paid), acts: mln(v.acts) }), rt('tdOverDo'), [rt('tdOverC', { no, date: fdate(x.signed) })], '#/tracked/' + x.key);
     }
   }
   if (row) {
@@ -55,14 +66,18 @@ function tdMatters(r) {
     // The contractor's standing: only what is serious (a young company is a risk, not a matter).
     if ((row.alerts || []).includes('legal')) {
       const kinds = [...new Set(why.filter((w) => /^legal_/.test(w) && w !== 'legal_young').map((w) => w.slice(6)))];
-      if (kinds.length) add('now', 4, 'legal|' + row.key + '|' + kinds.join(), rt('tdLegal', { what: kinds.map((k) => t('lg.f.' + k)).join(', ') }), rt(kinds.includes('amcu_rigging') ? 'tdAmcuDo' : 'tdLegalDo'), [who && rt('tdContract', { c: who })], '#/tracked/' + row.key);
+      // Decisions of the AMCU all made after the signing did not bar the firm from this tender.
+      const days = row.amcu_days || [], after = kinds.join() === 'amcu_rigging' && days.length && row.signed && days[0] > row.signed;
+      const list = days.length ? rt('tdAmcuDays', { list: days.map(fdate).join(', ') }) : null;
+      if (after) add('check', 8.5, 'legal|' + row.key + '|' + days.join(), rt('tdAmcuAfter'), rt('tdAmcuAfterDo'), [list, rt('tdSigned', { date: fdate(row.signed) }), who && rt('tdContract', { c: who })], '#/tracked/' + row.key);
+      else if (kinds.length) add('now', 4, 'legal|' + row.key + '|' + kinds.join(), rt('tdLegal', { what: kinds.map((k) => t('lg.f.' + k)).join(', ') }), rt(kinds.includes('amcu_rigging') ? 'tdAmcuDo' : 'tdLegalDo'), [list, who && rt('tdContract', { c: who })], '#/tracked/' + row.key);
     }
     // The programme's rules, those that can still be put right: any while the tender runs, the
     // consulting engineer while the contract is in force.
     const running = !c && pw.tender && RUN.includes(pw.tender.status);
     const bad = ((row.rules || {}).strict ? (row.rules.bad || []) : []).filter((k) => running || (k === 'csc_present' && c && c.status === 'active'));
-    if (bad.length) add('check', 6, 'rule|' + tid + '|' + bad.join(), rt(running ? 'tdRuleRun' : 'tdRule', { what: bad.map((k) => t('rl.k.' + k)).join(', ') }), rt(running ? 'tdRuleRunDo' : bad.includes('csc_present') ? 'tdCscDo' : 'tdRuleDo'),
-      [running ? rt('tdTender', { tid, date: fdate(pw.tender.deadline) }) : contract], '#/tracked/' + row.key);
+    if (bad.length) add(running ? 'now' : 'check', running ? 3.5 : 6, 'rule|' + tid + '|' + bad.join(), rt(running ? 'tdRuleRun' : 'tdRule', { what: bad.map((k) => t('rl.k.' + k)).join(', ') }), rt(running ? 'tdRuleRunDo' : bad.includes('csc_present') ? 'tdCscDo' : 'tdRuleDo'),
+      [running ? rt('tdTender', { tid, date: fdate(row.last_bid_day || pw.tender.deadline) }) : contract], '#/tracked/' + row.key);
     for (const s of row.signals || []) {
       if (s.severity !== 'high' || s.base || s.type === 'advance_not_closed' || String(s.since || '') < addDays(today(), -TD_CUT)) continue;
       add('check', 8, 'sig|' + s.type + '|' + row.key, signalTitle(s), rt('tdSigDo'), [signalText(s)], '#/tracked/' + row.key);
@@ -75,12 +90,14 @@ function tdMatters(r) {
   // The main tender failed and no new one runs.
   const last = ((r.pz || {}).tenders || []).filter((x) => works.has(x.tid)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
   if (last && !c && ['unsuccessful', 'cancelled'].includes(last.status)) {
+    // The day it failed, or for one not followed the day the bids closed.
     const e = rows.filter((x) => x.tid === last.tid).flatMap((x) => x.events || []).find((x) => x.type === 'tender_status' && x.new === last.status);
-    if (e && sgDate(e.at) >= addDays(today(), -TD_NEWS)) add('check', 7, 'fail|' + last.tid, rt('tdFail'), rt('tdFailDo'), [last.tid], base + '/procurement');
+    const day = e ? sgDate(e.at) : last.deadline;
+    if (day && day >= addDays(today(), -TD_NEWS)) add('check', 7, 'fail|' + last.tid, rt('tdFail'), rt('tdFailDo'), [last.tid], base + '/procurement');
   }
   // EIB payments the register shows as waiting.
-  const f = mrdFacts(r), wait = f ? f.waiting.filter((x) => x.days > TD_WAIT) : [];
-  if (wait.length) add('check', 9, 'wait|' + wait.map((x) => x.received).sort().join(), rt('tdWait', { sum: mln(wait.reduce((a, x) => a + (x.eib || 0) + (x.local || 0), 0)), n: Math.max(...wait.map((x) => x.days)) }), rt('tdWaitDo'),
+  const f = mrd, wait = f ? f.waiting.filter((x) => x.days > TD_WAIT) : [];
+  if (wait.length) add('check', 9, 'wait|' + wait.map((x) => x.received).sort().join(), rt('tdWait', { sum: mln(wait.reduce((a, x) => a + (x.eib || 0) + (x.local || 0), 0)), n: Math.max(...wait.map((x) => x.days)), date: fdate(f.asOf) }), rt('tdWaitDo'),
     [rt('tdWaitAt', { date: fdate(f.asOf) }), ...wait.map((x) => join([rt('mrdK_' + x.kind), money((x.eib || 0) + (x.local || 0)), x.comment]))], base + '/finance');
   return out;
 }
@@ -157,9 +174,9 @@ async function tdSet(items, patch) {
 }
 
 // The lines of the screen: { todo, done }. Worked out once per drawing (the menu's number asks too).
-let tdMemo = null;
+let tdMemo = null, tdLang = '';
 function tdRows() {
-  if (tdMemo) return tdMemo;
+  if (tdMemo && tdLang === LANG) return tdMemo;
   const todo = [], done = [];
   if (REG.access && REG.rows.size) {
     const mine = [...REG.rows.values()].filter(isMine);
@@ -182,7 +199,7 @@ function tdRows() {
       todo: rt(late ? 'tdTaskLate' : 'tdTaskDue', { date: fdate(x.due) }), href: '#/sp/' + encodeURIComponent(x.code) + '/work' });
   }
   todo.sort((a, b) => TD_GROUPS.indexOf(a.g) - TD_GROUPS.indexOf(b.g) || a.p - b.p || String(a.head).localeCompare(String(b.head)));
-  tdMemo = { todo, done };
+  tdMemo = { todo, done }; tdLang = LANG;
   Promise.resolve().then(() => { tdMemo = null; });
   return tdMemo;
 }

@@ -197,6 +197,55 @@ def act_refs(text):
             nums = [bare.group(1)] if bare else []
         out += [(n.rstrip("-/_"), day) for n in nums if n]
     return out
+
+
+# The same acts written without "від" before the date or by the form only, read where the usual way
+# finds nothing: "Акт 2 18.11.24р", "КБ-3,КБ-2в №1, №2 від 06.12.2024", "АКТв/р4від28.11.2025р.",
+# "зг.акт1вiд07.11.2025". Only to compare the payments with the portal, not for the loan's part.
+_DAY = r"(\d{1,2})\.(\d{1,2})\.(\d{2,4})"
+ACT_LOOSE = [
+    re.compile(r"(?<![а-яіїєґa-z])акт\s*(?:в/р\s*)?(?:№\s*)?(\d[\d/\-]*)\s*(?:в[іi]д\s*)?" + _DAY, re.I),
+    re.compile(r"кб\s*-?\s*2\s*в\s*((?:№\s*\d[\d/\-]*[\s,]*)+)в[іi]д\s*" + _DAY, re.I),
+]
+
+
+def _num_list(x):
+    """"3, 4, 5" and "6-18" as single numbers; [] for anything else ("8/25-1", "б/н", "7")."""
+    out = []
+    for part in re.split(r"\s*,\s*", re.sub(r"[№\s]+", "", str(x or ""))):
+        r = re.fullmatch(r"(\d{1,2})-(\d{1,2})", part)
+        if r and int(r.group(1)) < int(r.group(2)):
+            out += [str(i) for i in range(int(r.group(1)), int(r.group(2)) + 1)]
+        elif re.fullmatch(r"\d{1,2}", part):
+            out.append(part)
+        else:
+            return []
+    return out if len(out) > 1 else []
+
+
+def act_refs_wide(text):
+    """act_refs, or what the looser ways of writing give."""
+    out = act_refs(text)
+    if out:
+        return out
+    for rx in ACT_LOOSE:
+        for m in rx.finditer(text or ""):
+            y = int(m.group(4)) + (2000 if int(m.group(4)) < 100 else 0)
+            try:
+                day = date(y, int(m.group(3)), int(m.group(2))).isoformat()
+            except ValueError:
+                continue
+            if y < 2015:
+                continue
+            for n in re.findall(r"\d[\d/\-]*", m.group(1)):
+                n = n.rstrip("-/")
+                out += [(i, day) for i in _num_list(n) or [n]]
+        if out:
+            break
+    return out
+
+
+_BRACKET_DAY = re.compile(r"(\()\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})")
 DATE_GAP_DAYS = 5
 PUBLISH_WORKDAYS = 5
 
@@ -238,18 +287,32 @@ def doc_audit(pays, acts, addendums, changes):
         if not p.get("sure"):
             continue
         found = [("addendum", m.group(1), _ref_date(m)) for m in ADDENDUM_REF.finditer(p.get("purpose") or "")]
-        found += [("act", n, d) for n, d in act_refs(p.get("purpose"))]
+        found += [("act", n, d) for n, d in act_refs_wide(p.get("purpose"))]
+        # "акт пвбр №4 за 11.2025 вiд 18.12.2025р.(18.11.2025)": the portal has the date in brackets.
+        inner = {d for d in (_ref_date(m) for m in _BRACKET_DAY.finditer(p.get("purpose") or "")) if d}
         for kind, number, d in found:
             if not d or not _num(number):
                 continue
-            r = refs.setdefault((kind, _num(number)), {"kind": kind, "number": number, "date": d, "pays": []})
+            r = refs.setdefault((kind, _num(number)), {"kind": kind, "number": number, "date": d, "pays": [], "alt": set()})
+            if kind == "act":
+                r["alt"] |= inner
             if p["id"] not in [x["id"] for x in r["pays"]]:
                 r["pays"].append({"id": p["id"], "date": p["date"], "amount": p["amount"]})
     registered = {"act": {_num(a.get("number")): a for a in acts}, "addendum": {_num(a.get("number")): a for a in addendums}}
+    # One portal record for several acts ("3, 4, 5", "6-18"), and one without a number ("б/н").
+    for a in acts:
+        for n in _num_list(a.get("number")):
+            registered["act"].setdefault(n, a)
+        registered["act"].setdefault(_num(a.get("number")).replace("-", "/"), a)      # "5-36" is 5/36
+    days = {a["date"] for a in acts if a.get("date")}
+    unnumbered = {a.get("date") for a in acts if not a.get("number") or re.match(r"\s*б\s*[/.\\-]?\s*н|\D*$", str(a["number"]), re.I)}
     for (kind, num), r in sorted(refs.items(), key=lambda kv: (kv[1]["date"], kv[0])):
         first_pay = min(x["date"] for x in r["pays"])
         paid = round(sum(x["amount"] for x in r["pays"]), 2)
         reg = registered[kind].get(num)
+        # A record without a number of that day, or (one record for the month's acts) of the bracketed day.
+        if not reg and kind == "act" and (r["date"] in unnumbered or r["alt"] & days):
+            continue
         if not reg:
             e = {"kind": kind, "number": r["number"], "date": r["date"], "issue": "unpublished", "paid": paid, "first_pay": first_pay}
             if kind == "addendum":
@@ -257,7 +320,7 @@ def doc_audit(pays, acts, addendums, changes):
                 near = [ch.get("date") for ch in changes or [] if ch.get("date") and abs((date.fromisoformat(ch["date"]) - date.fromisoformat(r["date"])).days) <= 3]
                 e["prozorro"] = near[0] if near else None
             out.append(e)
-        elif reg.get("date") and abs((date.fromisoformat(reg["date"]) - date.fromisoformat(r["date"])).days) > DATE_GAP_DAYS:
+        elif reg.get("date") and all(abs((date.fromisoformat(reg["date"]) - date.fromisoformat(d)).days) > DATE_GAP_DAYS for d in r["alt"] | {r["date"]}):
             out.append({"kind": kind, "number": r["number"], "date": r["date"], "issue": "date_mismatch", "portal_date": reg["date"], "paid": paid})
     for kind, docs in (("addendum", addendums), ("act", acts)):
         for a in docs:
