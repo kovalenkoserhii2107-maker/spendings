@@ -23,10 +23,18 @@ const hasRegistry = () => !!REG.access;
 // code is plain and with "_" for other signs ("KH08_06#LOT1" is kept as "KH08_06_LOT1").
 const spRowOf = (code) => (code == null ? null : REG.rows.get(code) || REG.rows.get(String(code).replace(/[^0-9A-Za-z_.-]+/g, '_').slice(0, 60))
   || [...REG.rows.values()].find((x) => x.code === code) || null);
+// What is kept of the procurements taken off by hand: the numbers and dates of their contracts, so
+// that a contract the expert has already ruled out is not reported as a missing one.
+function offRead(pz, off) {
+  const was = ((pz || {}).off || []).filter((x) => off.includes(x.tid));
+  const now = ((pz || {}).tenders || []).filter((x) => off.includes(x.tid) && !x.error)
+    .map((x) => ({ tid: x.tid, contracts: (x.contracts || []).map((c) => ({ number: c.number || '', signed: c.signed || '' })) }));
+  return was.filter((x) => !now.some((y) => y.tid === x.tid)).concat(now);
+}
 function applyOverrides(r) {
   // A procurement taken off is gone at once, not only after the next reading of Prozorro.
   const off = (r && r.link && r.link.off) || [];
-  if (off.length && r.pz && (r.pz.tenders || []).some((x) => off.includes(x.tid))) r.pz = Object.assign({}, r.pz, { tenders: r.pz.tenders.filter((x) => !off.includes(x.tid)) });
+  if (off.length && r.pz && (r.pz.tenders || []).some((x) => off.includes(x.tid))) r.pz = Object.assign({}, r.pz, { tenders: r.pz.tenders.filter((x) => !off.includes(x.tid)), off: offRead(r.pz, off) });
   if (!r || r._ovFor === r.t) return;
   const table = r.t || {};
   Object.defineProperty(r, 'tTable', { value: table, configurable: true, writable: true });
@@ -410,7 +418,17 @@ async function refreshSp(r) {
     }
   }
   tenders.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const pz = { at: new Date().toISOString(), tenders };
+  // Taken off by hand: read once, only to know their contracts (see offRead); never shown or rated.
+  const offTids = ((now().link || r.link || {}).off || []).filter((x) => !tids.includes(x));
+  const offs = offRead({ off: ((now().pz || {}).off || []).concat((r.pz || {}).off || []).filter((x, i, a) => a.findIndex((y) => y.tid === x.tid) === i), tenders: (r.pz || {}).tenders }, offTids);
+  for (const tid of offTids) {
+    if ((offs.find((x) => x.tid === tid) || { contracts: [] }).contracts.length) continue;
+    try {
+      const got = offRead({ tenders: [(await pzProxy({ action: 'tender', tid })).tender] }, [tid]);
+      offs.splice(0, offs.length, ...offs.filter((x) => x.tid !== tid), ...got);
+    } catch (e) { /* the next reading tries again */ }
+  }
+  const pz = { at: new Date().toISOString(), tenders, off: offs };
   if (cand) pz.cand = cand.filter((x) => !tids.includes(x.tid));
   const patch = { pz, risk: riskHints(Object.assign({}, r, { pz })) };
   if (link) await cloud.linkTids(r.code, { add: link, auto: true });
@@ -471,12 +489,13 @@ function autoRows() {
 // Followed items of this user that should go: their sub-project is someone else's, or they ended.
 // The works contracts Mindev's register pays under a sub-project whose procurement is not among its own
 // (or its lots'): matched by the number, or by the day of signing. A sure sign of a missing link.
+// What the expert took off by hand is a decision, not a miss: its contracts are not reported.
 const mrdNo = (x) => normNo(String(x || '').split(/[,\n;]/)[0]);
 function mrdMissing(r) {
   const ms = ((r.mrd || {}).contracts || []).filter((c) => c.role === 'works' && mrdNo(c.number));
   if (!ms.length || ((r.pz || {}).tenders || []).some((t0) => t0.error)) return [];
   const fam = [r].concat([...REG.rows.values()].filter((x) => String(x.code).startsWith(r.code + '#')));
-  const cs = fam.flatMap((x) => ((x.pz || {}).tenders || []).flatMap((t0) => t0.contracts || []));
+  const cs = fam.flatMap((x) => ((x.pz || {}).tenders || []).concat((x.pz || {}).off || []).flatMap((t0) => t0.contracts || []));
   const like = (a, b) => !!a && !!b && (a === b || (a.length > 3 && b.startsWith(a)) || (b.length > 3 && a.startsWith(b)));
   const days = (a, b) => (a && b ? Math.abs(dayDiff(String(a).slice(0, 10), String(b).slice(0, 10))) : 999);
   return ms.filter((m) => !cs.some((c) => like(mrdNo(m.number), mrdNo(c.number)) || days(m.date, c.signed) < 4));
@@ -484,16 +503,13 @@ function mrdMissing(r) {
 function endedPicks() {
   const out = [];
   const unlinked = new Set([...REG.rows.values()].filter(isMine).flatMap((r) => (r.link || {}).off || []));
-  // A contract Mindev's register pays under one's sub-project stays on control, linked or not.
-  const mrdNos = new Set([...REG.rows.values()].filter(isMine).flatMap((r) => ((r.mrd || {}).contracts || []).map((c) => mrdNo(c.number))).filter(Boolean));
-  const inMrd = (no) => mrdNos.has(mrdNo(no));
   for (const id of state.mine.tracked.keys()) {
     const row = trackedRow(id);
     if (!row) continue;
     const r = spOfTid(row.tid);
-    // Taken off one's sub-project (a look-alike linked by its name): off control too. One's own
-    // pick outside the registry stays as it is.
-    if (!r) { if (unlinked.has(row.tid) && !inMrd(row.number)) out.push(id); continue; }
+    // Taken off one's sub-project by hand: off control too (the expert's word is final, whatever
+    // Mindev's register says). One's own pick outside the registry stays as it is.
+    if (!r) { if (unlinked.has(row.tid)) out.push(id); continue; }
     if (!isMine(r)) { out.push(id); continue; }
     if (row.kind === 'tender' && ['unsuccessful', 'cancelled'].includes(row.tender_status)) { out.push(id); continue; }
     // The works contracts of one's own sub-projects stay, finished or not (risk 4 is rated on them).
