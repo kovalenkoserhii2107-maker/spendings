@@ -340,10 +340,15 @@ function spTids(r) {
 // words; the rest (supervision, design, look-alikes) waits in pz.cand for the expert to confirm.
 // Latin look-alikes typed into Ukrainian titles ("iнженерних", "котельнi"): read as the Cyrillic letters.
 const LOOK = { a: 'а', c: 'с', e: 'е', i: 'і', o: 'о', p: 'р', x: 'х', y: 'у' };
+// A pure function of one text, worked out once per text: names are compared hundreds of times each.
+const perText = (fn) => { const seen = new Map(); return (s) => { const k = String(s || ''); let v = seen.get(k); if (v === undefined) { if (seen.size > 20000) seen.clear(); v = fn(k); seen.set(k, v); } return v; }; };
 const nameWords = (s) => String(s || '').toLowerCase().replace(/[aceiopxy](?=[а-яієїґ])|(?<=[а-яієїґ])[aceiopxy]/g, (ch) => LOOK[ch]).replace(/[’'`ʼ]/g, '').replace(/[^0-9a-zа-яіїєґ]+/g, ' ').trim().split(' ').filter((w) => w.length > 2 || /^\d+$/.test(w));
 const isNum = (w) => /^\d+$/.test(w);
+const titleWords = perText((s) => nameWords(objectName(s, 60)));
+// The house numbers of an address ("5Б", "33-б", "14-Е").
+const houseNos = perText((s) => new Set((String(s || '').toLowerCase().replace(/\d{5,}(?:-\d)?|021|2015/g, ' ').match(/(?<![\dа-яієїґa-z])\d{1,3}-?[а-яієїґa-z]?(?![\dа-яієїґa-z])/g) || []).map((x) => x.replace(/[\s-]/g, ''))));
 function nameMatch(spName, title) {
-  const all = nameWords(objectName(spName, 60)), tall = nameWords(objectName(title, 60));
+  const all = titleWords(spName), tall = titleWords(title);
   const a = all.filter((w) => !isNum(w)).slice(0, 14), tw = tall.filter((w) => !isNum(w)), b = new Set(tw);
   let score = a.length ? a.filter((w) => b.has(w)).length / a.length : 0;
   let head = a.length >= 4 && a.slice(0, 4).join(' ') === tw.slice(0, 4).join(' ');
@@ -353,8 +358,7 @@ function nameMatch(spName, title) {
   if (na.some((x) => !nb.has(x)) && [...nb].some((x) => x.length <= 3 && !na.includes(x))) { score *= 0.4; head = false; }
   // Lots of one programme often share a long name and differ only in the address: the house numbers
   // ("5Б", "33-б", "14-Е") of the whole name and title must meet.
-  const house = (s) => new Set((String(s || '').toLowerCase().replace(/\d{5,}(?:-\d)?|021|2015/g, ' ').match(/(?<![\dа-яієїґa-z])\d{1,3}-?[а-яієїґa-z]?(?![\dа-яієїґa-z])/g) || []).map((x) => x.replace(/[\s-]/g, '')));
-  const ha = house(spName), hb = house(title);
+  const ha = houseNos(spName), hb = houseNos(title);
   if (ha.size && hb.size && ![...ha].some((x) => hb.has(x))) { score *= 0.4; head = false; }
   return { score, head };
 }
@@ -744,7 +748,7 @@ const isEarlyEnd = (c) => !!(c && c.status === 'terminated' && (String(c.termina
 const EUR_UAH = 50;  // for the scale only: a sub-project's EIB budget in hryvnias
 const AUX_WORKS = /додатков\S*\s+(?:закупівл\S*\s+)?(?:робі?т|обсяг)|додаткові\s+роботи/i;
 function primaryWorks(r) {
-  if (r._pw && r._pw.pz === r.pz && r._pw.tn === r.tenders && r._pw.t === r.t) return r._pw.v;
+  if (r._pw && r._pw.pz === r.pz && r._pw.tn === r.tenders && r._pw.t === r.t && r._pw.ix === state.trackedIndex) return r._pw.v;
   const sheetOf = (t0) => (r.tenders || []).find((y) => y.pz === t0.tid) || null;
   const rowOf = (c) => (c && ((state.trackedIndex || {}).items || []).find((y) => y.key === c.id || y.contract_id === c.id)) || null;
   const anyWorks = ((r.pz || {}).tenders || []).filter((t0) => !t0.error && procRole(r, t0) === 'works');
@@ -795,7 +799,7 @@ function primaryWorks(r) {
   // The works procedures beside the main ones (additional works, small repairs): for information.
   const auxSet = new Set(anyWorks.filter((t0) => !works.includes(t0)).map((t0) => t0.tid));
   if (v) v.aux = auxSet;
-  Object.defineProperty(r, '_pw', { value: { pz: r.pz, tn: r.tenders, t: r.t, v, aux: auxSet }, configurable: true, writable: true });
+  Object.defineProperty(r, '_pw', { value: { pz: r.pz, tn: r.tenders, t: r.t, ix: state.trackedIndex, v, aux: auxSet }, configurable: true, writable: true });
   return v;
 }
 // The auxiliary works of a sub-project (also of one with no main works yet).

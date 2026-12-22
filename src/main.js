@@ -23,8 +23,9 @@ function noAccessPage() {
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/settings' }, icon('gear'), t('nav.settings'))))];
 }
 
+let keepPlace = false;  // an update in place: the page is not taken to its top
 function render() {
-  softPending = false;
+  softPending = false; clearTimeout(softTimer); softTimer = 0;
   closeSheet();
   document.documentElement.lang = LANG;
   document.title = t('app.name');
@@ -52,27 +53,58 @@ function render() {
   // An address may name a place on the page (#/sp/CODE/overview#risks): it opens there.
   const anchor = location.hash.split('#')[2];
   const el = anchor && document.getElementById(anchor);
-  if (el) requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
-  else window.scrollTo(0, 0);
+  if (el && !keepPlace) requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+  else if (!keepPlace) window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', render);
-// A sheet closed, a field left: the update that waited is drawn now.
-function softAfter() { if (softPending) setTimeout(softRender, 250); }
-document.addEventListener('focusout', softAfter);
-
-// Re-render only when nothing is being edited or read in a sheet.
-// What came while a sheet was open or a field was being typed in is drawn once that ends.
-let softPending = false;
+// Updates that come by themselves (the team's edits, Prozorro, the daily data) are drawn together and
+// between the reader's own movements: never under an open list or panel, a field being filled in, a
+// pressed button or a page being scrolled. What came meanwhile is drawn as soon as that ends.
+let softPending = false, softTimer = 0, movedAt = 0, pressedAt = 0;
+const moved = () => { movedAt = performance.now(); };
+for (const ev of ['scroll', 'wheel', 'touchmove']) window.addEventListener(ev, moved, { passive: true, capture: true });
+window.addEventListener('pointerdown', () => { pressedAt = performance.now(); }, { passive: true, capture: true });
+for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, () => { pressedAt = 0; }, { passive: true, capture: true });
+// (A press is forgotten after 5 s: the browser's own lists do not always say when it ended.)
+const selecting = () => { const s = window.getSelection(); return !!s && !s.isCollapsed && app.contains(s.anchorNode); };
+const softBusy = () => !!((pressedAt && performance.now() - pressedAt < 5000) || (movedAt && performance.now() - movedAt < 300)
+  || document.querySelector('.sheet, details.menu[open]') || selecting()
+  || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)));
 function softRender() {
-  const busy = document.querySelector('.sheet') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
-  if (busy) { softPending = true; return; }
-  softPending = false;
-  // New data on the same page: it stays where the reader is.
-  const y = window.scrollY;
-  render();
-  window.scrollTo(0, y);
-  requestAnimationFrame(() => window.scrollTo(0, y));
+  softPending = true;
+  // Nothing to disturb yet: the first picture comes at once.
+  if (document.querySelector('.boot') || !app.firstChild) { softDraw(); return; }
+  if (!softTimer) softTimer = setTimeout(softTry, 80);
+}
+function softTry() {
+  softTimer = 0;
+  if (!softPending) return;
+  if (softBusy()) { softTimer = setTimeout(softTry, 200); return; }
+  softDraw();
+}
+// New data on the same page: it stays where the reader is, with the same lists open.
+function softDraw() {
+  const y = window.scrollY, was = pageState();
+  keepPlace = true;
+  try { render(); } finally { keepPlace = false; }
+  pageRestore(was);
+  if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+}
+// What the reader has opened on the page: unfolded lists (known by their heading and its number among
+// the same ones), tables scrolled sideways, the control in focus.
+const foldsOf = () => { const n = {}; return [...app.querySelectorAll('details:not(.menu)')].map((d) => { const s = d.querySelector('summary'), k = d.className + '|' + (s ? s.textContent : '').replace(/\d+/g, '#').slice(0, 120); n[k] = (n[k] || 0) + 1; return [k + '|' + n[k], d]; }); };
+const FOCUSABLE = 'a[href], button, summary, tr[tabindex]';
+function pageState() {
+  const el = document.activeElement, all = el && el !== document.body && app.contains(el) ? [...app.querySelectorAll(FOCUSABLE)] : [];
+  return { hash: location.hash, folds: new Map(foldsOf().map(([k, d]) => [k, d.open])), side: [...app.querySelectorAll('.scroll')].map((x) => x.scrollLeft), focus: all.indexOf(el), text: el ? el.textContent : '' };
+}
+function pageRestore(was) {
+  if (was.hash !== location.hash) return;
+  for (const [k, d] of foldsOf()) if (was.folds.has(k) && d.open !== was.folds.get(k)) d.open = was.folds.get(k);
+  if (was.side.some(Boolean)) [...app.querySelectorAll('.scroll')].forEach((x, i) => { if (was.side[i]) x.scrollLeft = was.side[i]; });
+  const el = was.focus >= 0 ? app.querySelectorAll(FOCUSABLE)[was.focus] : null;
+  if (el && el.textContent === was.text) el.focus({ preventScroll: true });
 }
 
 // Before v0.10 lists were shared: move the user's own contract picks into their list, once.

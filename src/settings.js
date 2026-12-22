@@ -75,7 +75,7 @@ function loginPage() {
     }
   } }, googleMark(), t('auth.google'));
   return h('div', { class: 'login' },
-    h('div', { class: 'aurora', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+    h('div', { class: 'aurora', 'aria-hidden': 'true' }),
     h('div', { class: 'login-card' },
       h('div', { class: 'login-top' }, logo(), langSwitch()),
       h('div', { class: 'eyebrow' }, t('login.eyebrow')),

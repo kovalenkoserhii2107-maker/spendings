@@ -25,6 +25,15 @@ const daysSince = (d) => { if (!d) return null; const n = Math.round((Date.now()
 const pctOf = (x) => { const n = toNum(x); return n == null ? null : typeof x === 'string' && x.includes('%') ? Math.round(n) : n <= 1.5 ? Math.round(n * 100) : Math.round(n); };
 const TROUBLE = /призупин|розірв|не викону|зупинен|terminated|suspend/i;
 
+// The sub-projects by the contractor of their main works contract, gathered once per drawing.
+let supplierIdx = null;
+function bySupplier() {
+  if (supplierIdx) return supplierIdx;
+  supplierIdx = new Map();
+  for (const x of REG.rows.values()) for (const code of new Set((((mainContract(x) || {}).c || {}).suppliers || []).map((s) => s.code))) supplierIdx.set(code, (supplierIdx.get(code) || []).concat(x));
+  queueMicrotask(() => { supplierIdx = null; });
+  return supplierIdx;
+}
 function riskHints(r) {
   const out = {};
   const add = (k, level, text) => { (out[k] = out[k] || []).push({ level, text }); };
@@ -78,7 +87,7 @@ function riskHints(r) {
   // The same contractor on other sub-projects: where works stopped or contracts ended early.
   const sup = main && ((main.c.suppliers || [])[0] || {}).code;
   if (sup) {
-    const others = [...REG.rows.values()].filter((x) => x.code !== r.code && (((mainContract(x) || {}).c || {}).suppliers || []).some((s) => s.code === sup));
+    const others = (bySupplier().get(sup) || []).filter((x) => x.code !== r.code);
     if (others.length) {
       add('r5', 'low', rt('h_contractorElse', { list: others.map((x) => x.code).join(', ') }));
       // Ended early (Prozorro's "terminated" is also a contract simply finished: isEarlyEnd tells them apart).
@@ -195,7 +204,8 @@ const REGION_OF = { OD: 'Одеська', MY: 'Миколаївська', KS: '�
 const TR = { а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n',
   о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '', ю: 'iu', я: 'ia' };
 const fold = (s) => s.replace(/[’'`ʼ]/g, '').replace(/ss/g, 's').replace(/y/g, 'i').replace(/i([aeu])/g, '$1').replace(/kh/g, 'h').replace(/ts/g, 'c').replace(/[^a-z0-9 ]+/g, ' ');
-const latin = (s) => fold(String(s || '').toLowerCase().replace(/[а-яіїєґ]/g, (c) => TR[c] != null ? TR[c] : c));
+const latin = perText((s) => fold(s.toLowerCase().replace(/[а-яіїєґ]/g, (c) => TR[c] != null ? TR[c] : c)));
+const latinWords = perText((s) => latin(s).split(/\s+/).filter(Boolean));
 const EN_COMMON = new Set('reconstruction overhaul construction building buildings street village oblast region district council facility protective civil defense defence radiation shelter water supply network system school lyceum kindergarten address house boiler sewage pumping station repair repairs major capital communal enterprise institution establishment center centre hospital office territory community settlement purpose'.split(' '));
 function lev(a, b) {
   const d = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -213,7 +223,7 @@ function sameStem(w, x) {
   if (n < 4) return false;
   let i = 0;
   while (i < n && w[i] === x[i]) i++;
-  return i >= Math.max(4, Math.round(n * 0.75)) || (n >= 5 && lev(w, x) <= Math.floor(n / 5));
+  return i >= Math.max(4, Math.round(n * 0.75)) || (n >= 5 && Math.abs(w.length - x.length) <= Math.floor(n / 5) && lev(w, x) <= Math.floor(n / 5));
 }
 // The sub-project's line in the CMU order: by its Ukrainian name, or by the proper names and
 // numbers of its English one. The region (from the code) breaks ties.
@@ -248,14 +258,14 @@ function subvMatch(r) {
   let best = null;
   // English names: the proper names and numbers, the beneficiary's place name too.
   const enTokens = tt.name_en ? fold((tt.name_en + ' ' + String(tt.beneficiary || '').replace(/\b(?:village|city|settlement|town)\s+council\b/ig, '')).toLowerCase()).split(/\s+/).filter((w) => (w.length >= 5 && !EN_COMMON.has(w) && !BEN_COMMON.has(w)) || /^\d+$/.test(w)) : [];
-  const owned = tt.name_uk ? null : subvOwners();
+  const enSet = [...new Set(enTokens)], owned = tt.name_uk ? null : subvOwners();
   for (const p of pool.filter((x) => x.name && !(owned && owned.has(x)))) {
     let score = 0;
     if (tt.name_uk) score = nameMatch(tt.name_uk, p.name).score;
     else if (enTokens.length) {
-      const pt = latin(p.name).split(/\s+/).filter(Boolean);
-      const hit = [...new Set(enTokens)].filter((w) => pt.some((x) => sameStem(w, x)));
-      score = hit.length / new Set(enTokens).size;
+      const pt = latinWords(p.name);
+      const hit = enSet.filter((w) => pt.some((x) => sameStem(w, x)));
+      score = hit.length / enSet.length;
       // Several proper names or a well / house number in common are enough on their own.
       const nums = hit.filter((w) => /^\d{3,}$/.test(w)).length;
       if (hit.length >= 3 || (nums && hit.length >= 2)) score = Math.max(score, 0.6);

@@ -69,7 +69,7 @@ function shell(route, page) {
   const failed = last && last.orgs_failed;
   const link = ([href, key, ico, label]) => h('a', { href, class: route === key ? 'on' : '' }, icon(ico), h('span', null, t(label)), badgeFor(key));
   return [
-    h('div', { class: 'aurora', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+    h('div', { class: 'aurora', 'aria-hidden': 'true' }),
     h('header', { class: 'top' }, h('div', { class: 'wrap top-inner' },
       h('a', { class: 'brand', href: '#/' },
         logo(),
@@ -235,10 +235,8 @@ const sevTag = (sev) => h('span', { class: 'sev ' + sev }, t('sev.' + sev));
 const SHEETS = [];
 function closeSheet() {
   SHEETS.length = 0;
-  const had = document.querySelector('.sheet');
   document.querySelectorAll('.scrim, .sheet').forEach((n) => n.remove());
   document.removeEventListener('keydown', escClose);
-  if (had && typeof softAfter === 'function') softAfter();
 }
 function sheetBack() {
   const prev = SHEETS.pop();
