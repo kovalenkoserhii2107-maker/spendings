@@ -557,7 +557,7 @@ export function addEntry(code, e) {
     by: current.uid, byName: current.displayName || current.email || '', at: fb.serverTimestamp(),
   }));
 }
-// The whole team's journal at once (every sub-project's entries): for the bell, the portfolio and
+// The whole team's journal at once (every sub-project's entries): for "Today", the portfolio and
 // the export. Map regId → [entries].
 let unwatchEntries = null;
 export function watchAllEntries(cb) {
@@ -582,10 +582,6 @@ export async function setEntry(code, id, e) {
   return fb.setDoc(ref, Object.assign(storable(e), {
     by: current.uid, byName: current.displayName || current.email || '', at: fb.serverTimestamp(),
   }));
-}
-// The changes this person has seen (signal ids), kept with their profile.
-export function saveSigSeen(ids) {
-  return fb.setDoc(fb.doc(db, 'users', current.uid), { sigSeen: ids.slice(-2000) }, { merge: true });
 }
 export function updateEntry(code, id, patch) {
   return fb.updateDoc(fb.doc(db, 'registry', regId(code), 'entries', id), Object.assign(storable(patch), {

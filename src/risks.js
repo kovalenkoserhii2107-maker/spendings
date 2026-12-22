@@ -222,6 +222,16 @@ const subvKeyOf = (p) => [p.nreg, p.name || p.budget].join('|');
 // A line without a name is a whole community's money, shared by all its projects: never shown as the
 // sub-project's own, only named as what it is.
 const subvShared = (p) => !!p && !p.name;
+// The lines already another sub-project's by its Ukrainian name: a looser match by English words (one
+// town, two projects) does not take them.
+let subvOwned = null;
+function subvOwners() {
+  if (subvOwned && subvOwned.rows === REG.rows && subvOwned.subv === SUBV) return subvOwned.by;
+  const by = new Map();
+  for (const x of REG.rows.values()) if ((x.t || {}).name_uk) { const p = subvMatch(x); if (p && p.name) by.set(p, x.code); }
+  subvOwned = { rows: REG.rows, subv: SUBV, by };
+  return by;
+}
 function subvMatch(r) {
   if (!SUBV || !SUBV.projects.length) return null;
   if (r._subv !== undefined && r._subvFor === (r.t || {}).subvKey) return r._subv;
@@ -238,7 +248,8 @@ function subvMatch(r) {
   let best = null;
   // English names: the proper names and numbers, the beneficiary's place name too.
   const enTokens = tt.name_en ? fold((tt.name_en + ' ' + String(tt.beneficiary || '').replace(/\b(?:village|city|settlement|town)\s+council\b/ig, '')).toLowerCase()).split(/\s+/).filter((w) => (w.length >= 5 && !EN_COMMON.has(w) && !BEN_COMMON.has(w)) || /^\d+$/.test(w)) : [];
-  for (const p of pool.filter((x) => x.name)) {
+  const owned = tt.name_uk ? null : subvOwners();
+  for (const p of pool.filter((x) => x.name && !(owned && owned.has(x)))) {
     let score = 0;
     if (tt.name_uk) score = nameMatch(tt.name_uk, p.name).score;
     else if (enTokens.length) {

@@ -769,12 +769,12 @@ function reconcileCard(r) {
         td(rt('rcLive'), null, b == null ? h('span', { class: 'faint' }, '—') : b), td(rt('rcSource'), { class: 'faint small' }, src)))))),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('a', { class: 'btn btn-sm', href: '#/sp/' + encodeURIComponent(r.code) + '/work#status' }, icon('edit'), rt('rcUpdate'))));
 }
-// Block D: what changed in the sub-project in the last 30 days, newest first; the whole story in Signals.
+// Block D: what changed in the sub-project in the last 30 days, newest first; the whole story in the history of "Today".
 function recentCard(r) {
   const since = addDays(today(), -30);
   const items = typeof spSignalItems === 'function' ? spSignalItems(r, since).sort((a, b) => String(b.at).localeCompare(String(a.at))) : [];
   return h('div', { class: 'card pad section' },
-    h('div', { class: 'card-head' }, h('h2', { class: 'card-title' }, rt('recentTitle')), h('a', { class: 'btn btn-sm', href: '#/signals' }, rt('recentAll'))),
+    h('div', { class: 'card-head' }, h('h2', { class: 'card-title' }, rt('recentTitle')), isMine(r) ? h('a', { class: 'btn btn-sm', href: '#/today/history' }, rt('recentAll')) : null),
     items.length ? h('div', { class: 'ev-feed' }, items.slice(0, 15).map((x) => h('a', { class: 'ev-row' + (x.imp ? ' new' : ''), href: x.href || '#/sp/' + encodeURIComponent(r.code) },
       h('span', { class: 'num' }, fdate(x.at)), h('span', null, h('b', null, x.title), x.who ? ' · ' + x.who : '', x.text ? h('div', { class: 'cell-sub' }, String(x.text).slice(0, 160)) : null))))
       : h('p', { class: 'muted small' }, rt('recentNone')));
@@ -1282,7 +1282,7 @@ function marksRow(r, tid) {
     onclick: () => saveWork(r, (w) => { w.marks[tid] = Object.assign({}, w.marks[tid], { [k]: !m[k] }); }),
   }, (m[k] ? '✓ ' : '') + rt('mark_' + k))));
 }
-// Tasks due for me (given to me, or to nobody on my sub-projects) by today: for the bell.
+// Tasks due for me (given to me, or to nobody on my sub-projects) by today: for "Today".
 function dueTasks(within = 0) {
   if (!REG.access) return [];
   const me = myExpert(), until = addDays(today(), within), out = [];
@@ -1291,7 +1291,7 @@ function dueTasks(within = 0) {
       if (x.due && x.due <= until && (x.who ? x.who === me : isMine(r))) out.push(Object.assign({ code: r.code, name: (r.t || {}).name_uk || (r.t || {}).name_en || '' }, x));
     }
     // A guarantee ending within 30 days (or already ended and not closed) is a task of the sub-project's expert.
-    if (spManager(r) && spManager(r) !== myManager()) continue;
+    if (!isMine(r)) continue;
     for (const g of ((r.work || {}).guarantees || [])) {
       if (!g.closed && g.until && g.until <= addDays(until, 30)) {
         out.push({ code: r.code, name: (r.t || {}).name_uk || (r.t || {}).name_en || '', due: addDays(g.until, -30) < today() ? g.until : addDays(g.until, -30),

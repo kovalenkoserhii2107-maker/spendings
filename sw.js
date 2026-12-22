@@ -28,6 +28,7 @@ const SHELL = [
   'src/portfolio.js?v=' + BUILD,
   'src/mindev.js?v=' + BUILD,
   'src/signals.js?v=' + BUILD,
+  'src/today.js?v=' + BUILD,
   'src/sp-tabs.js?v=' + BUILD,
   'src/drawers.js?v=' + BUILD,
   'src/timeline.js?v=' + BUILD,

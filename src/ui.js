@@ -1,22 +1,13 @@
-// The shell (header, navigation, bell), shared pieces (tables, pills, filters) and sheets.
+// The shell (header, navigation), shared pieces (tables, pills, filters) and sheets.
 'use strict';
 
 // ---- shell -------------------------------------------------------------------------------------
 
-// Five sections; the bell (notifications) and the avatar (settings) sit in the header.
-// Two sections: find (one search over every source) and follow (what was added, with the
-// bell for its changes). Settings sit behind the avatar.
-
+// Four sections; settings sit behind the avatar. The number on "Today" is the matters waiting.
 function badgeFor(key) {
-  if (key === 'signals' && typeof spSignalCount === 'function') { const n = spSignalCount(); return n ? h('em', { class: 'count', title: t('nav.sigUnseen') }, n) : null; }
-  return null;
-}
-
-function bellButton(route) {
-  const n = bellCount();
-  const label = isTeam() ? t('ntf.remindTip') : t('ntf.title');
-  return h('a', { class: 'bell' + (route === 'reminders' ? ' on' : ''), href: '#/reminders', title: label, 'aria-label': label + (n ? ' (' + n + ')' : '') },
-    icon('bell'), n ? h('em', { class: 'count' }, n > 99 ? '99+' : n) : null);
+  if (key !== 'today') return null;
+  const n = todayCount();
+  return n ? h('em', { class: 'count', title: t('nav.todayN') }, n) : null;
 }
 
 function accountButton() {
@@ -27,9 +18,9 @@ function accountButton() {
 }
 
 // The sections: the sub-project registry only for the people on its access list.
-// For the team the sub-project leads: sub-projects → contracts on control → the portfolio; search stays.
+// For the team the sub-project leads: sub-projects → what needs doing today → the portfolio; search stays.
 const navItems = () => (typeof hasRegistry === 'function' && hasRegistry()
-  ? [['#/', 'home', 'building', 'nav.sps'], ['#/signals', 'signals', 'pulse', 'nav.signals'], ['#/portfolio', 'portfolio', 'chart', 'nav.portfolio'], ['#/search', 'search', 'search', 'nav.search']]
+  ? [['#/', 'home', 'building', 'nav.sps'], ['#/today', 'today', 'bell', 'nav.today'], ['#/portfolio', 'portfolio', 'chart', 'nav.portfolio'], ['#/search', 'search', 'search', 'nav.search']]
   : [['#/', 'home', 'building', 'nav.sps']]);
 // ---- back ----------------------------------------------------------------------------------------
 //
@@ -37,7 +28,7 @@ const navItems = () => (typeof hasRegistry === 'function' && hasRegistry()
 // (a sub-project's tabs are one level, its procurement another, a contract another). "Back" leads to
 // the level before; opened straight from a link, to the screen above it.
 const NAV = [];
-const TOP_LEVELS = ['', 'signals', 'portfolio', 'search', 'reminders', 'settings'];
+const TOP_LEVELS = ['', 'today', 'portfolio', 'search', 'settings'];
 const navClean = (hash) => (hash || '#/').split('#').slice(0, 2).join('#') || '#/';
 function navLevel(hash) {
   const p = navClean(hash).replace(/^#\/?/, '').split('/');
@@ -59,7 +50,7 @@ function navLabel(hash) {
     return p[2] && p[2] !== 'overview' && typeof rt === 'function' ? p[1] + ' · ' + rt('tab_' + p[2]) : p[1];
   }
   if (p[0] === 'tracked') return t('dos.crumb');
-  const top = { '': 'nav.sps', signals: 'nav.signals', portfolio: 'nav.portfolio', search: 'nav.search', reminders: 'ntf.remind', settings: 'nav.settings' }[p[0]];
+  const top = { '': 'nav.sps', today: 'nav.today', portfolio: 'nav.portfolio', search: 'nav.search', settings: 'nav.settings' }[p[0]];
   return t(top || 'nav.sps');
 }
 // The button itself, at the top of every screen below a section of the menu; `up` is the screen
@@ -87,11 +78,10 @@ function shell(route, page) {
       h('div', { class: 'top-meta' },
         h('span', { class: 'chip' + (failed ? ' warn' : ''), title: last ? t('top.lastCheck', { at: ftime(last.finished_at) }) : '' }, h('i'), last ? ftime(last.finished_at).slice(0, 5) + ' ' + ftime(last.finished_at).slice(11) : '—'),
         langSwitch(),
-        bellButton(route),
         accountButton()))),
     h('main', { class: 'page' }, h('div', { class: 'wrap' }, page)),
     h('footer', { class: 'foot-meta wrap' }, h('span', null, t('app.name'), ' · ', h('a', { href: '#/settings' }, 'v' + APP.version)), h('span', null, t('foot.data'))),
-    // Phone layout: the same five sections at the bottom.
+    // Phone layout: the same sections at the bottom.
     h('nav', { class: 'tabbar', 'aria-label': t('nav.label'), style: '--tabs:' + navItems().length },
       navItems().map(([href, key, ico, label]) => h('a', { href, class: route === key ? 'on' : '' }, icon(ico), h('span', null, t(key === 'eib' ? 'eib.short' : label)), badgeFor(key)))),
   ];
@@ -159,7 +149,7 @@ function itemsTable(items, opts) {
   const L = { date: t('col.date'), type: t('col.type'), org: t('col.org'), party: t('col.party'), text: t('col.description'), sum: t('col.amount') };
   const rows = items.map((it) => {
     const incoming = it.kind === 'transaction' && it.role === 'recipient';
-    return h('tr', { class: 'click' + (opts.marks && isNew(it) ? ' new' : ''), tabindex: 0, onclick: () => openRecord(it), onkeydown: (e) => { if (e.key === 'Enter') openRecord(it); } },
+    return h('tr', { class: 'click', tabindex: 0, onclick: () => openRecord(it), onkeydown: (e) => { if (e.key === 'Enter') openRecord(it); } },
       td(L.date, { class: 'num' }, fdate(it.date)),
       td(L.type, null, h('span', { class: 'kind ' + it.kind }, kindOne(it.kind)), ROLES_FOR[it.kind] ? h('div', { class: 'cell-sub' }, roleLabel(it.role)) : null),
       opts.showOrg && td(L.org, { class: 'w-party' }, it.org_name),

@@ -1,4 +1,4 @@
-// EIB procurements, reminders and the one search over the Treasury and Prozorro.
+// EIB procurements and the one search over the Treasury and Prozorro.
 'use strict';
 
 // ---- procurements financed by the European Investment Bank, across all of Prozorro ----
@@ -114,54 +114,6 @@ function eibBrowser(q0) {
     draw();
   })();
   return box;
-}
-
-
-// ---- feed ---------------------------------------------------------------------------------------
-
-// Changes of one's contracts on control, from the summary rows (each carries its recent events).
-function trackedEvents() {
-  const rows = [...state.mine.tracked.keys()].concat([...state.mine.shared.keys()].filter((id) => !isTracked(id)))
-    .map((id) => ({ id, pick: state.mine.tracked.get(id) || state.mine.shared.get(id) || {}, row: trackedRow(id) }));
-  return rows.flatMap((r) => ((r.row && r.row.events) || []).map((e) => ({ e, r })))
-    .sort((x, y) => (y.e.at || '').localeCompare(x.e.at || '') || (y.e.date || '').localeCompare(x.e.date || ''));
-}
-const newTrackedEvents = () => { const seen = getTrackedSeen(); return trackedEvents().filter(({ e }) => e.at > seen).length; };
-// Registry tasks of mine due by today count too.
-const myDueTasks = () => (typeof dueTasks === 'function' ? dueTasks(0) : []);
-// For the team the bell is reminders: my tasks and guarantees that are due (changes are under «Сигнали»).
-const bellCount = () => (isTeam() ? myDueTasks().length : newTrackedEvents() + unreadCount() + myDueTasks().length);
-
-// The team's bell: reminders. My tasks and the guarantees of my sub-projects, overdue, due today and
-// within a week, each opening the sub-project's Work tab; the Treasury's new records folded in a tab.
-function remindersPage(preset) {
-  const tab = { which: preset === 'portal' ? 'portal' : 'tasks' };
-  const box = h('div');
-  const list = typeof dueTasks === 'function' ? dueTasks(7) : [];
-  const drawTasks = () => {
-    const groups = [['bad', t('ntf.overdue'), list.filter((x) => x.due < today())], ['', t('ntf.today'), list.filter((x) => x.due === today())], ['', t('ntf.week'), list.filter((x) => x.due > today())]];
-    return h('div', { class: 'card pad' }, list.length ? groups.filter((g) => g[2].length).map(([cls, title, items]) => h('div', { class: 'rm-group ' + cls },
-      h('h3', null, title + ' · ' + items.length),
-      h('div', { class: 'ev-feed' }, items.map((x) => h('a', { class: 'ev-row' + (x.due < today() ? ' bad' : x.due === today() ? ' new' : ''), href: '#/sp/' + encodeURIComponent(x.code) + '/work' },
-        h('span', { class: 'd num' }, fdate(x.due)),
-        h('span', null, h('b', null, x.code), h('span', { class: 'faint small' }, ' · ' + x.name.slice(0, 90)), h('div', null, x.text)))))))
-      : h('div', { class: 'empty' }, h('b', null, t('ntf.noTasks')), h('p', { class: 'muted small' }, t('ntf.noTasksHint'))));
-  };
-  const drawPortal = () => {
-    const f = { page: 0 };
-    const out = h('div');
-    const draw = () => pagedList(out, state.feed.items, f.page, { showOrg: true, marks: true, noSum: true, emptyTitle: t('feed.empty'), emptyText: t('feed.emptyText') }, (p) => { f.page = p; draw(); });
-    draw();
-    return h('div', { class: 'table-card' }, h('p', { class: 'muted small', style: 'padding:14px 16px 0' }, t('ntf.portalHint')), out);
-  };
-  const show = () => fill(box, tab.which === 'portal' ? drawPortal() : drawTasks());
-  const tabs = pills([['tasks', t('ntf.remind'), list.length || null], ['portal', t('ntf.portal2'), unreadCount() || null]], tab.which, (v) => { tab.which = v; show(); });
-  show();
-  return [
-    pageHead(t('ntf.remind'), titleGrad(t('ntf.rTitle1'), t('ntf.rTitle2')), t('ntf.rLead'),
-      h('div', { class: 'row' }, tabs, unreadCount() ? h('button', { class: 'btn', onclick: () => { if (state.feed.items.length) setSeen(state.feed.items[0].first_seen_at); render(); }, title: t('ntf.portal2') }, icon('check'), t('feed.markRead')) : null)),
-    box,
-  ];
 }
 
 

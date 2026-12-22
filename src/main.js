@@ -8,12 +8,12 @@ const CID_RX = /^([0-9a-f]{32}|sp\d{3,20}|tn[0-9a-f]{32})$/;
 // leads now ("" = the list of sub-projects), or null when the address is a current one.
 function legacyRoute(route, parts) {
   if (route === 'registry') return parts[1] === 'summary' ? '#/portfolio' : parts[1] ? '#/sp/' + parts.slice(1).join('/') : '#/';
-  if (route === 'feed') return '#/reminders';
+  if (['feed', 'reminders', 'signals'].includes(route)) return '#/today';
   if (route === 'eib') return '#/search/eib';
   if (route === 'method') return '#/settings';
   if (route === 'tracked') return CID_RX.test(parts[1] || '') ? null : '';
   if (['overview', 'contracts', 'payments', 'prozorro', 'orgs', 'org'].includes(route)) return '';
-  if (!['', 'sp', 'signals', 'portfolio', 'search', 'reminders', 'settings'].includes(route)) return '';
+  if (!['', 'sp', 'today', 'portfolio', 'search', 'settings'].includes(route)) return '';
   return null;
 }
 // The workplace is the UNDP compliance team's: an account not on its list sees how to get in.
@@ -44,10 +44,9 @@ function render() {
   else if (!team) { page = noAccessPage(); key = 'home'; }
   else if (route === 'sp' && parts[1]) { page = registryCard(decodeURIComponent(parts[1]), parts[2], parts[3] ? decodeURIComponent(parts[3]) : null); key = 'home'; }
   else if (route === 'tracked' && CID_RX.test(parts[1] || '')) { page = trackedDossier(parts[1]); key = 'home'; }
-  else if (route === 'signals') page = spSignalsPage();
+  else if (route === 'today') page = todayPage(parts[1]);
   else if (route === 'portfolio') page = portfolioPage();
   else if (route === 'search') page = searchPage(parts[1]);
-  else if (route === 'reminders') page = remindersPage(parts[1]);
   else { page = registryPage(); key = 'home'; }
   fill(app, shell(key, page));
   // An address may name a place on the page (#/sp/CODE/overview#risks): it opens there.

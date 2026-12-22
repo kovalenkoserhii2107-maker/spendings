@@ -227,10 +227,10 @@ function qs(params) {
 // ---- state and site data ----------------------------------------------------------------------------
 
 const state = {
-  index: null, feed: null, signals: null, search: null, user: undefined, trackedIndex: { items: [] }, cloudError: null, dataError: null,
+  index: null, search: null, user: undefined, trackedIndex: { items: [] }, cloudError: null, dataError: null,
   // The signed-in user's own lists (Firestore, private) and everything the site has synced.
   mine: { orgs: new Map(), tracked: new Map(), shared: new Map(), ready: false },
-  all: { orgs: [], feed: [], signals: [] },
+  all: { orgs: [] },
 };
 const app = document.getElementById('app');
 let cloud = null;
@@ -244,18 +244,12 @@ const ver = () => state.index && state.index.generated_at;
 
 async function loadAll() {
   state.index = await getJSON('data/index.json');
-  const [feed, signals, trackedIndex] = await Promise.all([
-    getJSON('data/feed.json', ver()).catch(() => ({ items: [] })),
-    getJSON('data/signals.json', ver()).catch(() => ({ items: [] })),
-    getJSON('data/tracked/index.json', ver()).catch(() => ({ items: [] })),
-  ]);
-  state.trackedIndex = trackedIndex;
-  // The app follows payments under contracts: other checks stay in the data, not on screen.
-  state.all = { orgs: state.index.orgs || [], feed: feed.items || [], signals: signals.items || [] };
+  state.trackedIndex = await getJSON('data/tracked/index.json', ver()).catch(() => ({ items: [] }));
+  state.all = { orgs: state.index.orgs || [] };
   applyScope();
 }
 
-// Each user sees only the organisations in their own list, and the feed and signals of those.
+// Each user sees only the organisations in their own list.
 // The team (people with registry access) shares one base: everyone's organisations on monitoring
 // and contracts on control; everyone else sees their own.
 const isTeam = () => typeof hasRegistry === 'function' && hasRegistry();
@@ -264,8 +258,6 @@ function applyScope() {
   if (!state.index) return;
   const mineOrg = (code) => isTeam() || state.mine.orgs.has(code);
   state.index.orgs = state.all.orgs.filter((o) => mineOrg(o.edrpou));
-  state.feed = { items: state.all.feed.filter((i) => mineOrg(i.org_edrpou)) };
-  state.signals = { items: state.all.signals.filter((x) => mineOrg(x.org_edrpou)).concat(trackedSignals()) };
 }
 
 const cache = new Map();
@@ -300,16 +292,6 @@ const ghUrl = (path) => `https://github.com/${repoName()}/${path}`;
 const ghLink = (path, label, cls) => h('a', { class: cls, href: ghUrl(path), target: '_blank', rel: 'noopener noreferrer' }, label);
 const ext = (href, label, cls) => h('a', { class: cls || 'btn btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, label, icon('ext'));
 
-// "Read" marks live in this browser only.
-function getSeen() {
-  try { return localStorage.getItem('seen') || ''; } catch (e) { return ''; }
-}
-function setSeen(value) {
-  try { localStorage.setItem('seen', value); } catch (e) { /* private mode: marks just do not persist */ }
-}
-const isNew = (item) => item.is_event && item.first_seen_at > getSeen();
-const unreadCount = () => (state.feed ? state.feed.items.filter(isNew).length : 0);
-
 // ---- dictionaries -----------------------------------------------------------------
 
 const kindOne = (k) => t('kind.' + k);
@@ -329,28 +311,6 @@ function groupPills(list, value, onpick) {
   const n = (g) => list.filter((x) => sigGroup(x.type) === g).length;
   return pills([['', t('sigs.allGroups'), list.length], ['fin', t('grp.fin'), n('fin')], ['proc', t('grp.proc'), n('proc')], ['contract', t('grp.contract'), n('contract')]]
     .filter((p) => p[0] === '' || p[2] || p[0] === value), value, onpick);
-}
-// Signals of one's contracts on control, as cards of the signals page.
-// Only what came up after the contract was taken on control (by this user, for one shared later):
-// what was there already is in the dossier, not news.
-function trackedSignals() {
-  return (state.trackedIndex.items || []).filter((r) => onTeamList(r.key))
-    .flatMap((r) => {
-      const pick = state.mine.tracked.get(r.key) || state.mine.shared.get(r.key) || {};
-      const from = pickTime(pick);
-      return (r.signals || []).filter((x) => x.since && !x.base && (!from || x.since >= from)).map((x) => Object.assign({}, x, {
-        tracked: r.key, org_edrpou: r.buyer || r.org, org_name: r.buyer_name, party: r.supplier_name, date: x.since.slice(0, 10), contract: null, ext_ids: [],
-      }));
-    });
-}
-// When a pick was made, as an ISO time (Firestore time, milliseconds or a string).
-function pickTime(p) {
-  const v = p.addedAt || p.at || p.sharedAt;
-  if (!v) return '';
-  if (typeof v === 'number') return new Date(v).toISOString();
-  if (v.toDate) return v.toDate().toISOString();
-  if (v.seconds) return new Date(v.seconds * 1000).toISOString();
-  return String(v);
 }
 const PAGE = 50;
 

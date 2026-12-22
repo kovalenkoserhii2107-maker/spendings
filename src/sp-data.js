@@ -9,11 +9,11 @@ async function registryInit() {
   if (REG.access && cloud.setPubExtra) cloud.setPubExtra(pubExtraFor);
   // The team shares one base: its lists open up to everyone on it.
   if (REG.access && typeof applyScope === 'function') applyScope();
-  loadSubvention().then(() => { if (/^#\/(sp|portfolio|$)|^$/.test(location.hash)) softRender(); });
+  loadSubvention().then(() => { if (/^#\/(sp|portfolio|today|$)|^$/.test(location.hash)) softRender(); });
   // The registry also names the sub-projects of the tracked list: that page redraws too.
-  // The team's journal of every sub-project: tasks for the bell, visits for the portfolio, the export.
-  if (REG.access && cloud.watchAllEntries) cloud.watchAllEntries((by) => { if (by) { REG.entries = by; if (/^#\/(sp|portfolio|reminders|$)|^$/.test(location.hash)) softRender(); } });
-  if (REG.access) cloud.watchRegistry((r) => { r.rows.forEach(applyOverrides); REG.rows = r.rows; REG.meta = r.meta; autoTrackSoon(); if (cloud.republish) cloud.republish(); if (/^#\/(sp|portfolio|signals|reminders|$)|^$/.test(location.hash)) softRender(); });
+  // The team's journal of every sub-project: tasks for "Today", visits for the portfolio, the export.
+  if (REG.access && cloud.watchAllEntries) cloud.watchAllEntries((by) => { if (by) { REG.entries = by; if (/^#\/(sp|portfolio|today|$)|^$/.test(location.hash)) softRender(); } });
+  if (REG.access) cloud.watchRegistry((r) => { r.rows.forEach(applyOverrides); REG.rows = r.rows; REG.meta = r.meta; autoTrackSoon(); if (cloud.republish) cloud.republish(); if (/^#\/(sp|portfolio|today|$)|^$/.test(location.hash)) softRender(); });
   softRender();
 }
 const hasRegistry = () => !!REG.access;
